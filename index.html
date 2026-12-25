@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Painel de vagas</title>
+<link rel="stylesheet" href="style.css?v=251220261043">
+</head>
+<body>
+<div id="tela-pequena" class="tela-pequena" role="alert">
+  <h1>Tela pequena demais para o painel</h1>
+  <p>O painel precisa de pelo menos 360 px de largura. <span id="tela-largura"></span></p>
+  <p>Gire o aparelho, reduza o zoom da tela ou abra em um aparelho maior.</p>
+</div>
+<header>
+  <h1>Painel de vagas</h1>
+  <span id="gerado" class="mut"></span>
+  <span id="demo" class="demo" hidden>DADOS DE EXEMPLO</span>
+</header>
+<main>
+  <section id="kpis" class="kpis"></section>
+  <p class="limites">Limites dos dados: o banco só tem vagas .NET já triadas pelo título; o conceito é lido por regex na descrição (a plataforma de nuvem e as ferramentas aparecem mais do que o pacote ou a versão); as vagas antigas importadas do Vagas.md têm menos campos; salários vêm de poucas vagas e em várias moedas; a "Idade" é exata quando há data de publicação, ~ quando é aproximada e ≥ quando só se sabe o mínimo; "fechada" é o que a página mostrava na última leitura, e a falta do aviso não garante que a vaga continue aberta.</p>
+  <section class="card so-privado"><h2>Funil</h2><div id="funil" class="funil"></div></section>
+
+  <section class="card filtros" data-rec="1">
+    <h2 class="so-cel">Filtros</h2>
+    <input id="q" type="search" placeholder="Buscar no título, empresa e descrição…">
+    <select id="f-status" class="so-privado"></select>
+    <select id="f-nivel"></select>
+    <select id="f-abrangencia"></select>
+    <select id="f-remoto"></select>
+    <select id="f-modelo"></select>
+    <select id="f-tipo"></select>
+    <select id="f-plataforma"></select>
+    <select id="f-salario"></select>
+    <select id="f-idade"></select>
+    <select id="f-candidatura"></select>
+    <select id="f-origem"></select>
+    <select id="f-qualidade"></select>
+    <label class="so-privado"><input id="f-obs" type="checkbox"> com observação</label>
+    <button id="limpar" type="button">Limpar</button>
+    <button id="exportar" type="button">Exportar CSV</button>
+    <span id="conceito-ativo" class="chip" hidden></span>
+  </section>
+
+  <section class="card" data-rec="1">
+    <h2><span id="pedem-titulo">O que as vagas pedem</span> <span class="mut" id="pedem-sub"></span></h2>
+    <p class="mut">Colunas: total do filtro (e quantas vagas), BR = % só das nacionais, INT = % só das internacionais. O texto da descrição é lido por expressão regular (palavra-chave): citar o item não significa que ele seja obrigatório. Clique em um item para ver as vagas.</p>
+    <div id="pedem" class="pedem"></div>
+  </section>
+
+  <section class="card pesos" data-rec="1">
+    <h2>Exigido x desejável <span class="mut" id="pesos-sub"></span></h2>
+    <details id="pesos-ler" class="ler"><summary>Como ler esta tabela</summary><div id="pesos-ler-corpo"></div></details>
+    <div id="pesos-chips" class="pchips"></div>
+    <div id="pesos"></div>
+  </section>
+
+  <section class="grid" id="grade">
+    <div class="card"><h2>Por mês</h2><p class="mut so-privado">Segue os filtros (por padrão, sem descartadas). O cartão "vistas neste mês" conta também as descartadas.</p><div id="g-mes"></div></div>
+    <div class="card"><h2>Idade da vaga</h2><p class="mut">Em 25/12/2026, de 150 vagas do LinkedIn reabertas, já estavam fechadas 22% até 14 dias, 48% de 15 a 30 e 68% acima de 30.</p><div id="g-idade"></div></div>
+    <div class="card"><h2>Plataforma</h2><div id="g-plat"></div></div>
+    <div class="card"><h2>Salário por moeda e período</h2><div id="g-salario"></div></div>
+    <div class="card"><h2>Nível</h2><div id="g-nivel"></div></div>
+    <div class="card"><h2>Tipo de cargo</h2><div id="g-tipo"></div></div>
+    <div class="card"><h2>Modelo</h2><div id="g-modelo"></div></div>
+    <div class="card"><h2>Nacional x internacional</h2><div id="g-abrang"></div></div>
+    <div class="card"><h2>Remoto x não remoto</h2><div id="g-remoto"></div></div>
+    <div class="card"><h2>Estado (nacionais) / país (internacionais)</h2><p class="vl" style="margin:.1rem .3rem .4rem;text-align:left">Nome completo e código; clique na barra ou passe o mouse para ver região, % e modelo.</p><div id="g-local"></div></div>
+    <div class="card"><h2>Empresas (top 10)</h2><div id="g-emp"></div></div>
+  </section>
+
+  <section class="card">
+    <h2>Vagas <span id="total" class="mut"></span></h2>
+    <div id="ordena" class="ordena"><label for="ordena-col">Ordenar por</label> <select id="ordena-col"></select> <button id="ordena-dir" type="button"></button></div>
+    <div class="tabela-wrap"><table id="tabela"><thead></thead><tbody></tbody></table></div>
+    <p class="mais" id="tabela-mais"></p>
+  </section>
+</main>
+
+<div id="lista" class="modal" hidden>
+  <div class="modal-box">
+    <div class="modal-topo"><h2><span id="lista-titulo"></span> <span id="lista-total" class="mut"></span></h2>
+      <button id="lista-fechar" type="button">Fechar ✕</button></div>
+    <p id="lista-dica" class="mut lista-dica" hidden></p>
+    <div id="lista-corpo" class="tabela-wrap"><table id="lista-tab"><thead></thead><tbody></tbody></table></div>
+  </div>
+</div>
+
+<aside id="detalhe" class="detalhe" hidden>
+  <button id="fechar" type="button">Fechar ✕</button>
+  <div id="detalhe-corpo"></div>
+</aside>
+
+<div id="dica" class="dica-toque" role="status" hidden></div>
+
+<script src="logic.js?v=251220261043"></script>
+<script src="data.js?v=251220261043" onerror="window.__semdata=true"></script>
+<script>
+  if (!window.VAGAS) document.querySelector('main').textContent = 'Não foi possível carregar os dados. Verifique a internet e recarregue a página.';
+</script>
+<script src="app.js?v=251220261043"></script>
+</body>
+</html>
