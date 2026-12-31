@@ -56,7 +56,7 @@
   function sv(tag, a, texto) { const e = document.createElementNS(SVG, tag); Object.keys(a).forEach((k) => e.setAttribute(k, a[k])); if (texto != null) e.textContent = texto; return e; }
   const ICONES = { visao: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z', exigido: 'M4 6l2 2 3-4M4 14l2 2 3-4M13 7h7M13 15h7', ia: 'M12 3l1.900 5.100L19 10l-5.100 1.900L12 17l-1.900-5.100L5 10l5.100-1.900zM19 16v4M17 18h4', mercado: 'M5 20V11M12 20V4M19 20v-6', perfil: 'M12 3a9 9 0 1 0 9 9h-9zM15 3.5A9 9 0 0 1 20.5 9H15z', regioes: 'M12 21s-7-6-7-11a7 7 0 0 1 14 0c0 5-7 11-7 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
     salarios: 'M12 3v18M16.5 7.5C15.5 6 14 5.500 12 5.500c-2.500 0-4.500 1.200-4.500 3.200 0 4.300 9.500 2.300 9.500 6.600 0 2-2 3.200-5 3.200-2.300 0-4-.8-5-2.500', tendencias: 'M3 17l6-6 4 4 8-9M15 6h6v6', vagas: 'M4 8h16v11H4zM9 8V5h6v3M4 13h16', sobre: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 7.500v.1',
-    recolher: 'M4 4h16v16H4zM9 4v16M16 9l-3 3 3 3', seta: 'M6 9l6 6 6-6', x: 'M6 6l12 12M18 6L6 18', volta: 'M15 5l-7 7 7 7', menu: 'M4 7h16M4 12h16M4 17h16', filtro: 'M4 6h16M7 12h10M10 18h4' };
+    mundo: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c3 3 3.500 6 3.500 9s-.5 6-3.500 9c-3-3-3.500-6-3.500-9s.5-6 3.500-9z', recolher: 'M4 4h16v16H4zM9 4v16M16 9l-3 3 3 3', seta: 'M6 9l6 6 6-6', x: 'M6 6l12 12M18 6L6 18', volta: 'M15 5l-7 7 7 7', menu: 'M4 7h16M4 12h16M4 17h16', filtro: 'M4 6h16M7 12h10M10 18h4' };
   function icone(n, cls) { const s = sv('svg', { viewBox: '0 0 24 24', class: 'i ' + (cls || ''), 'aria-hidden': 'true' }); s.append(sv('path', { d: ICONES[n] })); return s; }
   const memoria = { ler(k) { try { return localStorage.getItem('mercado-' + k); } catch (e) { return null; } }, gravar(k, v) { try { localStorage.setItem('mercado-' + k, v); } catch (e) { /* sem armazenamento, segue sem lembrar */ } } };
   const botao = (cls, a, filhos) => el('button', Object.assign({ type: 'button', class: cls }, a), filhos);
@@ -64,7 +64,7 @@
   // ---------- estado ----------
   const VAZIO = { q: '', regiao: '', nivel: '', modelo: '', periodo: '', tipo: '', plataforma: '', salario: '', idade: '', candidatura: '', qualidade: '', origem: '', ia: '', situacao: '', obs: '' };
   const F = Object.assign({}, VAZIO);
-  const E = { fonteIA: 'vagas', rota: '', cita: null, painel: null, vaga: null, sel: '', abertos: new Set(), ordem: 'recente', dir: 1, mostra: 30, listaMostra: 30, pes: { grupo: '', col: 'e', dir: -1, todas: false, mais: false }, locais: false, fechouVaga: false };
+  const E = { fonteIA: 'vagas', mm: { aba: 'uso', cat: 'ling', ord: 1, pais: 'MUNDO', todos: new Set() }, rota: '', cita: null, painel: null, vaga: null, sel: '', abertos: new Set(), ordem: 'recente', dir: 1, mostra: 30, listaMostra: 30, pes: { grupo: '', col: 'e', dir: -1, todas: false, mais: false }, locais: false, fechouVaga: false };
   let base = [];
   function filtrar() {
     let l = L.filtrar(VAGAS, { status: LOCAL ? F.situacao || 'ativas' : '', q: F.q, abrangencia: { Brasil: 'Nacional', Exterior: 'Internacional' }[F.regiao] || '', modelo: F.modelo === 'Não remoto' ? '' : F.modelo, remoto: F.modelo === 'Não remoto' ? F.modelo : '',
@@ -300,6 +300,114 @@
         el('section', { class: 'card' }, [cabeca('IA mês a mês', ['Citam', 'Programar', 'Construir'])].concat(meses.map((k) => { const l = base.filter((v) => L.mesDe(v) === k); return linha(mesNome(k), 'iam-' + k, 'var(--turq)', pct(l.filter(m('cita')).length, l.length), [p(l, m('cita')), p(l, m('usar')), p(l, m('construir'))], 'Vagas que citam IA, vistas em ' + mesNome(k).toLowerCase(), (v) => L.mesDe(v) === k && v._ia.has('cita')); }), el('p', { class: 'nota', text: 'Ainda são poucos meses para falar em tendência. Diferenças pequenas entre um mês e outro podem ser acaso.' })))])])];
   };
 
+  // Mercado Mundial: só pesquisas de fora, todas as linguagens e países. Não usa vaga nenhuma, por isso os filtros do topo somem nesta tela.
+  const MM = PESQ && PESQ.mercado;
+  if (MM) {
+    const ABAS = [['uso', 'Mais usadas'], ['evol', 'Sobe e desce'], ['desejo', 'Desejadas'], ['exp', 'Experiência'], ['arq', 'Arquitetura'], ['carreira', 'Carreira']].concat(PESQ.gh ? [['gh', 'Brasil x mundo']] : [], PESQ.jb ? [['jb', 'Duas pesquisas']] : []);
+    const CAT = { ling: ['Linguagens', 'ceu'], bancos: ['Bancos de dados', 'turq'], web: ['Frameworks e tecnologias web', 'laranja'], nuvem: ['Nuvem', 'indigo'], infra: ['Contêineres e infraestrutura', 'rosa'], pacotes: ['Pacotes e build', 'areia'], editores: ['Editores e IDEs', 'oliva'], testes: ['Testes e qualidade', 'coral'], modelos: ['Fornecedores de modelos de IA', 'amar'] };
+    const cv = (c) => 'var(--' + CAT[c][1] + ')', dec = (x) => x.toLocaleString('pt-BR', { maximumFractionDigits: 1 }), M = E.mm;
+    const muda = (fn, foco) => () => { fn(); desenhaTela(); const f = foco && C.querySelector(foco); if (f) f.focus({ preventScroll: true }); };
+    const segs = (nome, atr, ops, atual, fn, cls) => el('div', { class: cls, role: 'group', 'aria-label': nome }, ops.map(([k, t]) => botao('', { ['data-' + atr]: k, 'aria-pressed': atual === k, text: t, onclick: muda(() => fn(k), '[data-' + atr + '="' + k + '"]') })));
+    const pilulas = (cats) => segs('Assunto', 'mc', cats.map((c) => [c, CAT[c][0]]), M.cat, (k) => { M.cat = k; }, 'pilulas');
+    const mais = (id, total, lim) => total > lim && botao('texto mostrar', { 'data-mais': id, 'aria-expanded': M.todos.has(id), text: M.todos.has(id) ? 'Mostrar menos' : 'Mostrar todos (' + total + ')', onclick: muda(() => { M.todos.has(id) ? M.todos.delete(id) : M.todos.add(id); }, '[data-mais="' + id + '"]') });
+    const corta = (id, l, lim) => (M.todos.has(id) ? l : l.slice(0, lim));
+    const titulo = (t, dir) => el('div', { class: 'tit' }, [el('h2', { text: t }), dir]);
+    const nota = (t) => el('p', { class: 'nota', text: t });
+    const linha = (nome, larg, valor, cr, dica) => el('div', { class: 'pq-l', title: dica }, [el('span', { text: nome }), el('span', { class: 'tr' }, el('i', { style: 'width:' + larg + '%;background:' + cr })), el('b', { text: valor })]);
+    const ranking = (c) => { const b = MM.uso[c]; return card(null, [titulo(CAT[c][0])].concat(corta('u-' + c, b.itens, 8).map((x) => linha(x[0], x[1], p1(x[1]), cv(c), x[0] + ': ' + dec(x[1]) + '%, ' + br(x[6]) + ' pessoas')), mais('u-' + c, b.itens.length, 8), nota(br(b.n) + ' respostas.' + (['nuvem', 'infra', 'pacotes'].includes(c) ? ' A pesquisa faz uma pergunta só para nuvem, infraestrutura e pacotes.' : '')))); };
+    const simples = (t, b, cr, n) => card(null, [titulo(t)].concat(b.itens.map((x) => linha(x[0], x[1], p1(x[1]), cr)), nota((n ? n + ' ' : '') + br(b.n) + ' respostas.')));
+    const fonte = (anos, extra) => el('p', { class: 'nota fonte' }, ['Fonte: ', el('a', { href: PESQ.link, target: '_blank', rel: 'noopener', text: PESQ.fonte }), ', com ' + br(PESQ.total) + ' participantes' + (anos || '') + '. Resumo próprio, sob a licença ', el('a', { href: PESQ.licencaLink, target: '_blank', rel: 'noopener', text: PESQ.licenca }), '. A participação é voluntária e pesa mais para Estados Unidos e Europa. Os números mostram quem respondeu, e não o mercado exato. ' + (extra || '')]);
+    const topo = (h, s) => [cab(h, s, 'Mercado Mundial'), segs('Análises do mercado mundial', 'mm', ABAS, M.aba, (k) => { M.aba = k; }, 'segmentos abas-ia')];
+    const V = {};
+    V.uso = () => {
+      const n = (c, t) => { const x = MM.uso[c].itens[0]; return el('div', {}, [el('b', { text: p1(x[1]) }), 'usam ' + x[0] + ', ' + t]); };
+      return [...topo('O que o mundo usa', 'Desenvolvedores de todos os países e linguagens. As vagas do painel não entram aqui. Cada pessoa pode marcar mais de uma opção.'),
+        el('div', { class: 'card faixa' }, [n('ling', 'a linguagem mais usada'), n('bancos', 'o banco de dados mais usado'), n('nuvem', 'a nuvem mais usada')]),
+        el('div', { class: 'g2' }, Object.keys(CAT).map(ranking)), fonte('')];
+    };
+    // Uma linha por tecnologia, cada uma com o seu gráfico pequeno na mesma escala (0 a 70%)
+    function mini(v, cr, ini, teto) {
+      const x = (a) => 3 + (114 * (a - ini)) / (2026 - ini), y = (p) => 31 - (28 * p) / (teto || 70), u = v[v.length - 1], s = sv('svg', { viewBox: '0 0 120 34', class: 'mini', 'aria-hidden': 'true' });
+      s.append(sv('path', { d: 'M3 31H117', class: 'eixo' }), sv('path', { d: 'M' + v.map((p) => x(p[0]).toFixed(1) + ' ' + y(p[1]).toFixed(1)).join('L'), style: 'stroke:' + cr }), sv('circle', { cx: x(u[0]), cy: y(u[1]), r: 3, style: 'fill:' + cr })); return s;
+    }
+    V.evol = () => {
+      const c = MM.evol[M.cat] ? M.cat : 'ling', cats = Object.keys(MM.evol), ini = Math.min(...MM.evol[c].map((x) => x[1][0][0]));
+      const l = MM.evol[c].filter((x) => x[1].length >= 3).map(([k, v]) => ({ k, v, de: v[0], a: v[v.length - 1], d: Math.round(v[v.length - 1][1]) - Math.round(v[0][1]) }));
+      const quadro = (t, it, id) => card(null, [titulo(t)].concat(corta(id, it, 8).map((x) => el('div', { class: 'mv', title: x.k + ': ' + x.v.map((p) => p[0] + ' ' + dec(p[1]) + '%').join(', ') }, [el('span', {}, [x.k, el('small', { text: p1(x.de[1]) + ' em ' + x.de[0] + ', ' + p1(x.a[1]) + ' em 2026' })]), mini(x.v, cv(c), ini), el('b', { text: (x.d > 0 ? '+' : '−') + Math.abs(x.d) })])), mais(id, it.length, 8), nota('Diferença em pontos percentuais, do primeiro ano com dado até 2026.')));
+      const anos = [...new Set(MM.evol[c].flatMap((x) => x[1].map((p) => p[0])))].sort(), M2 = M.cat; M.cat = c; const pil = pilulas(cats); M.cat = M2;
+      return [...topo('O que sobe e o que cai', 'Percentual de pessoas que usaram cada tecnologia, ano a ano.'), pil,
+        el('div', { class: 'g2' }, [quadro('Subiram mais', l.filter((x) => x.d > 0).sort((a, b) => b.d - a.d), 's-' + c), quadro('Caíram mais', l.filter((x) => x.d < 0).sort((a, b) => a.d - b.d), 'c-' + c)]),
+        card(null, el('details', {}, [el('summary', { text: 'Ver todos os anos em tabela' }), el('div', { class: 'rola' }, el('table', {}, [el('thead', {}, el('tr', {}, [el('th', { scope: 'col', text: CAT[c][0] })].concat(anos.map((a) => el('th', { scope: 'col', text: a }))))), el('tbody', {}, MM.evol[c].slice().sort((a, b) => b[1][b[1].length - 1][1] - a[1][a[1].length - 1][1]).map(([k, v]) => { const m = new Map(v); return el('tr', {}, [el('td', { text: k })].concat(anos.map((a) => el('td', { text: m.has(a) ? p1(m.get(a)) : '' })))); }))]))]), 'larga'),
+        card('Como ler', el('ul', { class: 'sub', style: 'padding-left:20px;margin:0' }, ['Em 2025, quase tudo subiu ao mesmo tempo (Bash foi de 34% para 49%). Isso sugere mudança na pesquisa ou no público, e não só no mercado.', 'O público muda a cada ano. Diferenças de poucos pontos podem não ser mudança real.', { ling: 'PHP em 2022 usa o valor publicado naquele ano (20%), porque a série histórica da fonte traz outro número (12%).', bancos: 'A comparação começa em 2019 porque a edição de 2018 destoa das seguintes em vários bancos.', web: 'Node.js em 2021 ficou de fora: naquele ano ele foi perguntado em outra lista.' }[c]].map((t) => el('li', { style: 'margin-bottom:8px', text: t }))), 'larga'),
+        fonte(', e as edições anteriores na comparação entre anos')];
+    };
+    V.desejo = () => {
+      const c = M.cat, b = MM.uso[c], l = b.itens.slice().sort((x, y) => y[M.ord] - x[M.ord]), nomes = [[1, 'Usado'], [2, 'Desejado'], [3, 'Admirado']];
+      return [...topo('Usado, desejado e admirado', 'Usado: trabalhou com ela no último ano. Desejado: quer trabalhar com ela no próximo ano. Admirado: entre quem já usa, quer continuar.'), pilulas(Object.keys(CAT)),
+        card(null, [titulo(CAT[c][0], segs('Ordenar por', 'mo', nomes, M.ord, (k) => { M.ord = k; }, 'segmentos')), el('div', { class: 'tri cabeca' }, [el('span', { text: 'Tecnologia' })].concat(nomes.map((x) => el('span', { text: x[1] }))))].concat(corta('d-' + c, l, 15).map((x) => el('div', { class: 'tri', title: br(x[6]) + ' pessoas usam ' + x[0] }, [el('span', { text: x[0] })].concat(nomes.map(([i]) => el('span', { class: i === M.ord ? 'forte' : '' }, [el('b', { text: p1(x[i]) }), el('span', { class: 'tr' }, el('i', { style: 'width:' + x[i] + '%;background:' + cv(c) }))]))))),
+          mais('d-' + c, l.length, 15), nota(br(b.n) + ' respostas. O "admirado" é calculado só entre quem usa, então pode ser alto mesmo em tecnologia pouco usada. Só entram as marcadas por 100 pessoas ou mais.')), 'larga'), fonte('')];
+    };
+    V.exp = () => {
+      const c = M.cat, b = MM.uso[c], l = b.itens.filter((x) => x[4] != null && x[5] != null && Math.max(x[4], x[5]) >= 3).map((x) => ({ k: x[0], a: x[4], b: x[5], d: x[4] - x[5] }));
+      const leg = () => legenda([['1 a 5 anos', 'var(--ceu)'], ['16 anos ou mais', 'var(--laranja)']]);
+      const quadro = (t, it) => card(null, [titulo(t, leg())].concat(it.length ? it.slice(0, 8).map((x) => el('div', { class: 'par', title: x.k + ': ' + dec(x.a) + '% e ' + dec(x.b) + '%' }, [el('span', { text: x.k }), el('span', { class: 'par-b' }, [el('i', { style: 'width:' + x.a + '%;background:var(--ceu)' }), el('i', { style: 'width:' + x.b + '%;background:var(--laranja)' })]), el('span', { class: 'par-v' }, [el('b', { text: p1(x.a) }), el('b', { text: p1(x.b) })])])) : el('p', { class: 'vazio', text: 'Nenhuma diferença de 1 ponto ou mais.' })));
+      return [...topo('Quem começou agora e quem tem mais estrada', 'As mesmas tecnologias, comparadas por tempo de trabalho. A ordem é a da maior diferença entre os dois grupos.'), pilulas(Object.keys(CAT)),
+        el('div', { class: 'g2' }, [quadro('Mais comuns entre quem tem 1 a 5 anos', l.filter((x) => x.d >= 1).sort((x, y) => y.d - x.d)), quadro('Mais comuns entre quem tem 16 anos ou mais', l.filter((x) => x.d <= -1).sort((x, y) => x.d - y.d))]),
+        el('p', { class: 'nota fonte', text: 'Respostas: ' + br(b.nIni) + ' de quem trabalha há 1 a 5 anos e ' + br(b.nExp) + ' de quem trabalha há 16 ou mais.' }), fonte('')];
+    };
+    V.arq = () => {
+      const a = MM.arq;
+      return [...topo('Arquitetura no mundo', 'O que desenvolvedores back-end usaram nos serviços deles nos 12 meses anteriores. Cada pessoa pode marcar mais de uma opção.'),
+        card(null, [titulo('Adoption of backend technologies or infrastructure approaches')].concat(a.itens.map((x) => linha(x[0], x[1], p1(x[1]), 'var(--indigo)')), nota('% of backend developers (Q1 2026 n=2,792). Nomes e ordem como no relatório original, em inglês.')), 'larga'),
+        card('O que não dá para saber', nota('A pesquisa não pergunta sobre monolito, Clean Architecture nem DDD. Não usar microsserviços não quer dizer, por si só, ter um monolito.'), 'larga'),
+        el('p', { class: 'nota fonte' }, ['Fonte: ', el('a', { href: a.link, target: '_blank', rel: 'noopener', text: a.fonte }), ', com respostas de dezembro de 2025 a janeiro de 2026. Relatório da SlashData, patrocinado pela Continuous Delivery Foundation. Gráfico redesenhado, com os números e os nomes originais, sob a licença ', el('a', { href: a.licencaLink, target: '_blank', rel: 'noopener', text: a.licenca }), '. É outra pesquisa, com outro público: não compare direto com as demais abas.'])];
+    };
+    V.carreira = () => {
+      const k = MM.carreira, MOD = [['Remoto', 'turq'], ['Híbrido', 'indigo'], ['Presencial', 'coral'], ['Escolha livre', 'amar']].map((x) => [x[0], 'var(--' + x[1] + ')']);
+      const sal = (t, id, l, n) => { const mx = Math.max(...l.map((x) => x[1])); return card(null, [titulo(t)].concat(corta(id, l, 12).concat(M.todos.has(id) ? [] : l.slice(12).filter((x) => x[0] === 'Brasil')).map((x) => linha(x[0], (100 * x[1]) / mx, Math.round(x[1] / 1000) + ' mil', x[0] === 'Brasil' ? 'var(--verde)' : 'var(--ceu)', br(x[2]) + ' respostas')), mais(id, l.length, 12), nota(n))); };
+      const paises = k.salPais.slice(), br1 = paises.findIndex((x) => x[0] === 'Brasil');
+      return [...topo('Carreira no mundo', 'Cargos, modelo de trabalho, satisfação e salário de quem respondeu à pesquisa.'),
+        card(null, [titulo('Modelo de trabalho', legenda(MOD))].concat(k.modelo.map(([p, n, v]) => el('div', { class: 'emp mod', title: br(n) + ' respostas' }, [el('span', { text: p }), el('div', { class: 'emp-b' }, v.map((x, i) => el('span', { style: 'width:' + x + '%;background:' + MOD[i][1], title: MOD[i][0] + ': ' + dec(x) + '%', text: p1(x) })))])), nota('"Escolha livre": a pessoa vai ao escritório quando quer ou precisa. São os cinco países que a fonte detalha.')), 'larga'),
+        el('div', { class: 'g2' }, [sal('Salário por país', 'salp', paises, 'Mediana por ano, em dólares, antes de impostos.' + (br1 >= 0 ? ' O Brasil é o ' + (br1 + 1) + 'º dos ' + paises.length + ' países que a fonte lista, com ' + br(paises[br1][2]) + ' respostas.' : '') + ' Não considera o custo de vida.'), sal('Salário por cargo', 'salc', k.salCargo, 'Mediana por ano, em dólares, de todos os países juntos. Cargos comuns em países que pagam mais aparecem mais altos.'),
+          simples('Cargos de quem respondeu', k.cargos, 'var(--rosa)', 'Os 12 mais comuns.'), el('div', { class: 'pilha' }, [simples('Como se sentem no trabalho', k.satisf, 'var(--amar)', 'Uma resposta por pessoa.'), simples('Setores das empresas', k.setores, 'var(--turq)', 'Os mais comuns, sem "outros".')])]), fonte('')];
+    };
+    // GitHub: gente que enviou código, por país. Fatia = parte de cada linguagem na soma das linguagens da lista.
+    V.gh = () => {
+      const g = PESQ.gh, fim = g.anos.length - 1, tri = g.tri + 'º trimestre', mil = (x) => (x >= 1e6 ? dec(x / 1e6) + (x < 2e6 ? ' milhão' : ' milhões') : x >= 1000 ? br(Math.round(x / 1000)) + ' mil' : br(x));
+      const de = (c) => { const [, nome, m] = g.lugares.find((x) => x[0] === c), t = g.anos.map((a, i) => m.reduce((s, l) => s + (l[i] || 0), 0)); return { nome, l: g.ling.map((k, j) => ({ k, n: m[j], f: m[j].map((x, i) => (x == null ? null : (100 * x) / t[i])) })) }; };
+      const b = de('BR'), o = de(M.pais), noMundo = M.pais === 'MUNDO', um = (x) => x.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }), r1 = (x) => Math.round(x * 10) / 10, sinal = (x) => (x > 0 ? '+' : '−') + um(Math.abs(x));
+      const par = b.l.map((x, i) => ({ k: x.k, a: x.f[fim], b: o.l[i].f[fim] })).filter((x) => x.b != null), dif = par.map((x) => Object.assign({ d: r1(x.a) - r1(x.b) }, x));
+      const linhaPar = (x) => el('div', { class: 'par', title: x.k + ': Brasil ' + um(x.a) + '%, ' + o.nome + ' ' + um(x.b) + '%' }, [el('span', { text: x.k }), el('span', { class: 'par-b' }, [el('i', { style: 'width:' + 2 * x.a + '%;background:var(--verde)' }), el('i', { style: 'width:' + 2 * x.b + '%;background:var(--lilas)' })]), el('span', { class: 'par-v' }, [el('b', { text: um(x.a) + '%' }), el('b', { text: um(x.b) + '%' })])]);
+      const quadroDif = (t, l) => card(null, [titulo(t)].concat(l.slice(0, 5).map((x) => el('div', { class: 'mv dif' }, [el('span', {}, [x.k, el('small', { text: 'Brasil ' + um(x.a) + '%, ' + o.nome + ' ' + um(x.b) + '%' })]), el('b', { text: sinal(x.d) })])), nota('Diferença em pontos percentuais.')));
+      const mud = (w, cr) => { const l = w.l.filter((x) => x.n[0] != null && x.n[fim] != null).map((x) => ({ k: x.k, n: x.n, f: x.f, d: r1(x.f[fim]) - r1(x.f[0]) })).sort((x, y) => Math.abs(y.d) - Math.abs(x.d));
+        return card(null, [titulo('O que mudou: ' + w.nome)].concat(l.slice(0, 8).map((x) => el('div', { class: 'mv', title: x.k + ', fatia por ano: ' + g.anos.map((a, i) => a + ' ' + (x.f[i] == null ? '-' : um(x.f[i]) + '%')).join(', ') }, [el('span', {}, [x.k, el('small', { text: mil(x.n[0]) + ' pessoas em ' + g.anos[0] + ', ' + mil(x.n[fim]) + ' em ' + g.ano })]), mini(g.anos.map((a, i) => [a, x.f[i]]).filter((q) => q[1] != null), cr, g.anos[0], 45), el('b', { text: sinal(x.d) })])), nota('O gráfico e a diferença, em pontos, são da fatia de cada linguagem. As oito que mais mudaram.'))); };
+      const p = (k) => b.l.find((x) => x.k === k), topoL = b.l.slice().sort((x, y) => y.n[fim] - x.n[fim])[0], py = p('Python');
+      return [...topo('Brasil x mundo no GitHub', 'Em que linguagens as pessoas enviam código público ao GitHub. Aqui é atividade registrada, e não resposta de pesquisa.'),
+        el('div', { class: 'card faixa' }, [el('div', {}, [el('b', { text: g.pos + 'º' }), 'país com mais contas no GitHub: o Brasil, com ' + mil(g.contas)]), el('div', {}, [el('b', { text: mil(topoL.n[fim]) }), 'pessoas enviaram código em ' + topoL.k + ' no Brasil no ' + tri + ' de ' + g.ano]), el('div', {}, [el('b', { text: um(py.n[fim] / py.n[0]) + 'x' }), 'foi quanto cresceu, desde ' + g.anos[0] + ', o número de pessoas com Python no Brasil'])]),
+        segs('Comparar o Brasil com', 'mp', g.lugares.slice(1).map((x) => [x[0], x[1]]), M.pais, (k) => { M.pais = k; }, 'pilulas'),
+        card(null, [titulo('Fatia de cada linguagem', legenda([['Brasil', 'var(--verde)'], [o.nome, 'var(--lilas)']]))].concat(par.slice().sort((x, y) => y.a - x.a).slice(0, M.todos.has('gh') ? 99 : 12).map(linhaPar), mais('gh', par.length, 12), nota('De cada 100 participações nas ' + g.ling.length + ' linguagens da lista, quantas são em cada uma. Quem usa três linguagens conta uma vez em cada. ' + tri.charAt(0).toUpperCase() + tri.slice(1) + ' de ' + g.ano + '.' + (noMundo ? ' O mundo inclui o Brasil.' : ''))), 'larga'),
+        el('div', { class: 'g2' }, [quadroDif('Mais presentes no Brasil', dif.filter((x) => x.d >= 0.05).sort((x, y) => y.d - x.d)), quadroDif(noMundo ? 'Mais presentes no mundo' : 'Mais presentes na comparação: ' + o.nome, dif.filter((x) => x.d <= -0.05).sort((x, y) => x.d - y.d))]),
+        el('div', { class: 'g2' }, [mud(b, 'var(--verde)'), mud(o, 'var(--lilas)')]),
+        card('Como ler', el('ul', { class: 'sub', style: 'padding-left:20px;margin:0' }, ['A linguagem é a do repositório. Quem envia código a um projeto conta em todas as linguagens dele, mesmo sem ter escrito em todas. Isso aumenta linguagens de apoio, como Bash.', 'Só entra atividade pública. Código fechado de empresa não aparece, o que pode esconder linguagens muito usadas dentro delas.', 'O número de pessoas sobe também porque o GitHub cresceu. Para saber quem ganhou espaço, olhe a fatia.', 'O país vem do local de acesso da conta. Não some nem compare direto com os percentuais das outras abas.'].map((t) => el('li', { style: 'margin-bottom:8px', text: t }))), 'larga'),
+        el('p', { class: 'nota fonte' }, ['Fonte: ', el('a', { href: g.link, target: '_blank', rel: 'noopener', text: g.fonte }), ', sempre no ' + tri + ', de ' + g.anos[0] + ' a ' + g.ano + '. O mundo é a soma dos ' + g.paises + ' países e territórios publicados no último trimestre. Resumo próprio de dados abertos, licença ', el('a', { href: g.licencaLink, target: '_blank', rel: 'noopener', text: g.licenca }), '.'])];
+    };
+    // Duas pesquisas: JetBrains (chave jb) ao lado do Stack Overflow (chave mercado). Concordam = até 5 pontos de diferença.
+    V.jb = () => {
+      const j = PESQ.jb, c = j[M.cat] && MM.uso[M.cat] ? M.cat : 'ling', so = new Map(MM.uso[c].itens.map((x) => [x[0], x[1]])), M2 = M.cat; M.cat = c; const pil = pilulas(['ling', 'bancos']); M.cat = M2;
+      const l = Object.entries(j[c].itens).map(([k, a]) => ({ k, a, b: so.get(k), d: Math.round((a - so.get(k)) * 10) / 10 })), leg = () => legenda([['JetBrains', 'var(--ceu)'], ['Stack Overflow', 'var(--laranja)']]);
+      const quadro = (t, it, n, cls) => card(null, [titulo(t, leg())].concat(it.map((x) => el('div', { class: 'par', title: x.k + ': JetBrains ' + dec(x.a) + '%, Stack Overflow ' + dec(x.b) + '%, diferença de ' + dec(Math.abs(x.d)) + ' pontos' }, [el('span', { text: x.k }), el('span', { class: 'par-b' }, [el('i', { style: 'width:' + x.a + '%;background:var(--ceu)' }), el('i', { style: 'width:' + x.b + '%;background:var(--laranja)' })]), el('span', { class: 'par-v' }, [el('b', { text: p1(x.a) }), el('b', { text: p1(x.b) })])])), nota(n)), cls);
+      const pri = (q, f) => f(q).sort((x, y) => y[1] - x[1])[0], fj = (q) => Object.entries(j[q].itens), fs = (q) => MM.uso[q].itens.map((x) => [x[0], x[1]]), lj = pri('ling', fj), ls = pri('ling', fs), bj = pri('bancos', fj), bs = pri('bancos', fs);
+      const lider = (x, y, oque) => (x[0] === y[0] ? el('div', {}, [el('b', { text: x[0] }), 'é ' + oque + ' nas duas pesquisas: ' + p1(x[1]) + ' e ' + p1(y[1])]) : el('div', {}, [el('b', { text: x[0] }), 'é ' + oque + ' na JetBrains (' + p1(x[1]) + '). No Stack Overflow, é ' + y[0] + ' (' + p1(y[1]) + ')']));
+      return [...topo('Onde duas pesquisas concordam', 'As mesmas tecnologias em duas pesquisas mundiais de 2026. O que aparece igual nas duas é mais confiável.'),
+        el('div', { class: 'card faixa' }, [lider(lj, ls, 'a linguagem mais usada'), lider(bj, bs, 'o banco mais usado'), el('div', {}, [el('b', { text: p1(j.micro[0]) }), 'dizem que desenvolvem microsserviços, segundo a JetBrains (' + br(j.micro[1]) + ' respostas)'])]), pil,
+        quadro('Concordam', l.filter((x) => Math.abs(x.d) <= 5).sort((x, y) => y.a - x.a), 'Até 5 pontos de diferença entre as duas.', 'larga'),
+        el('div', { class: 'g2' }, [quadro('Maior na JetBrains', l.filter((x) => x.d > 5).sort((x, y) => y.d - x.d), 'Mais de 5 pontos acima. A maior diferença vem primeiro.'), quadro('Maior no Stack Overflow', l.filter((x) => x.d < -5).sort((x, y) => x.d - y.d), 'Mais de 5 pontos acima. A maior diferença vem primeiro.')]),
+        card('Como ler', el('ul', { class: 'sub', style: 'padding-left:20px;margin:0' }, ['Diferença não quer dizer que uma das duas errou. Cada pesquisa alcança um público, e a JetBrains ainda ajusta os resultados por região, situação de trabalho e uso dos produtos dela.', 'A JetBrains vende ferramentas para programadores, e a de Java é uma das mais conhecidas. Mesmo com o ajuste, isso pode puxar Java e Kotlin para cima.', 'As opções não são idênticas. Em SQL, por exemplo, a JetBrains cita extensões como PL/SQL e T-SQL.', 'Ficaram fora: nuvem e editores, porque a pergunta ou o público não permitem comparar, e Bash e Firebase, porque cada pesquisa agrupa de um jeito.', 'Só entram as tecnologias com 10% ou mais em pelo menos uma das pesquisas.'].map((t) => el('li', { style: 'margin-bottom:8px', text: t }))), 'larga'),
+        el('p', { class: 'nota fonte' }, ['Fontes: ', el('a', { href: j.link, target: '_blank', rel: 'noopener', text: j.fonte }), ', com ' + br(j.total) + ' participantes (' + br(j[c].n) + ' nesta pergunta), resumo próprio dos dados abertos, sob a licença ', el('a', { href: j.licencaLink, target: '_blank', rel: 'noopener', text: j.licenca }), ', só para uso não comercial; e ', el('a', { href: PESQ.link, target: '_blank', rel: 'noopener', text: PESQ.fonte }), ' (' + br(MM.uso[c].n) + ' nesta pergunta), sob a licença ', el('a', { href: PESQ.licencaLink, target: '_blank', rel: 'noopener', text: PESQ.licenca }), '.'])];
+    };
+    T.mundo = () => V[M.aba]();
+  }
+
   T.perfil = () => [cab('Como são as vagas', null, 'Mercado / Perfil das vagas')].concat(!base.length ? vazio() : [
     el('div', { class: 'g3' }, [rosca('n-', 'Nível', nivel, (k) => 'Nível: ' + k), rosca('t-', 'Tipo de cargo', L.tipoDe, (k) => 'Tipo de cargo: ' + k), rosca('f-', 'Plataforma', L.plataformaDe, (k) => 'Vagas do ' + k)]),
     empilhada('m-', 'Modelo de trabalho no Brasil e no exterior', L.modeloDe, 'Modelo'), empilhada('x-', 'Nível no Brasil e no exterior', nivel, 'Nível')]);
@@ -420,11 +528,11 @@
   $('painel-voltar').onclick = () => { E.vaga = null; desenhaPainel(true); $('painel-corpo').scrollTop = rolagem; };
 
   // ---------- menu e rotas ----------
-  const ROTAS = { visao: 'Visão geral', exigido: 'Exigido ou desejável', ia: 'Inteligência artificial', perfil: 'Perfil das vagas', regioes: 'Regiões e empresas', salarios: 'Salários', tendencias: 'Tendências', vagas: 'Vagas', sobre: 'Sobre os dados' };
+  const ROTAS = { visao: 'Visão geral', exigido: 'Exigido ou desejável', ia: 'Inteligência artificial', mundo: 'Mercado Mundial', perfil: 'Perfil das vagas', regioes: 'Regiões e empresas', salarios: 'Salários', tendencias: 'Tendências', vagas: 'Vagas', sobre: 'Sobre os dados' };
   const item = (r, cls) => el('a', { class: 'm ' + (cls || ''), href: '#' + r, 'data-r': r, title: ROTAS[r] }, [icone(r), el('span', { text: ROTAS[r] })]);
   const filhos = el('div', { class: 'filhos' }, ['perfil', 'regioes', 'salarios'].map((r) => item(r, 'filho')));
   const grupo = botao('m grupo', { 'aria-expanded': true, onclick: () => { filhos.hidden = !filhos.hidden; grupo.setAttribute('aria-expanded', !filhos.hidden); } }, [icone('mercado'), el('span', { text: 'Mercado' }), icone('seta', 'seta')]);
-  $('menu-itens').append(item('visao'), item('exigido'), item('ia'), grupo, filhos, item('tendencias'), item('vagas'));
+  $('menu-itens').append(...[item('visao'), item('exigido'), item('ia'), grupo, filhos, T.mundo && item('mundo'), item('tendencias'), item('vagas')].filter(Boolean));
   const bRec = $('recolher'); bRec.append(icone('recolher'));
   bRec.onclick = () => { const s = !document.body.classList.contains('recolhido'); recolher(s); memoria.gravar('menu', s ? 'recolhido' : 'aberto'); };
   if (window.__demo) $('menu-pe').append(el('p', { class: 'demo', text: 'Dados de exemplo' }));
@@ -443,7 +551,7 @@
     E.rota = r; E.painel = null; E.vaga = null; E.sel = ''; E.mostra = 30; E.fechouVaga = false; if (antes === 'vagas' && r !== 'vagas') E.cita = null;
     document.querySelectorAll('#menu a').forEach((a) => (a.dataset.r === r ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
     if (filhos.querySelector('[aria-current]') && filhos.hidden) grupo.click();
-    document.body.classList.toggle('tela-vagas', r === 'vagas'); document.title = (r === 'visao' ? '' : ROTAS[r] + ' · ') + 'Mercado .NET';
+    document.body.classList.toggle('tela-vagas', r === 'vagas'); document.body.classList.toggle('tela-mundo', r === 'mundo'); document.title = (r === 'visao' ? '' : ROTAS[r] + ' · ') + 'Mercado .NET';
     menuCel(false); desenha(); scrollTo(0, 0); if (antes) C.focus({ preventScroll: true });
   }
   function desenhaTela() { C.replaceChildren(...[].concat(T[E.rota]()).filter(Boolean)); }

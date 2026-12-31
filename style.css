@@ -195,3 +195,17 @@ body.recolhido #recolher svg{transform:scaleX(-1)}.faixa{align-items:center}
 .fonte{margin:0 0 8px;max-width:95ch}.fonte a{color:var(--acento)}
 @media(max-width:720px){.pq-l{grid-template-columns:1fr 46px;gap:4px 8px;padding:8px 0}.pq-l .tr{grid-column:1/-1;grid-row:2}.par{grid-template-columns:1fr 46px;gap:4px 10px}.par:not(.ev)>span:first-child{grid-column:1/-1}.par.ev{grid-template-columns:44px 1fr 44px}.abas-ia button{padding:0 11px;min-height:44px}}
 @media(max-width:720px){.faixa b{flex:none}}
+
+/* tela Mercado Mundial: sem filtros de vaga */
+body.tela-mundo #filtros{display:none}body.tela-mundo main{padding-top:30px}body.tela-mundo .pilulas{margin-bottom:20px}
+.mv{display:grid;grid-template-columns:minmax(120px,1fr) 120px 48px;gap:14px;align-items:center;padding:7px 0}.mv small{display:block;color:var(--tinta2);font-size:14px}.mv>b{text-align:right}
+.mini{width:120px;height:34px;display:block}.mini path{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}.mini .eixo{stroke:var(--linha);stroke-width:1}
+.tri{display:grid;grid-template-columns:minmax(130px,1.3fr) repeat(3,minmax(0,1fr));gap:8px 22px;align-items:center;padding:7px 0}.tri.cabeca{color:var(--tinta2);font-size:14px}
+.tri>span:not(:first-child){display:grid;grid-template-columns:46px 1fr;gap:8px;align-items:center;color:var(--tinta2)}.tri b{font-weight:400}.tri .forte b{font-weight:700;color:var(--tinta)}.tri.cabeca>span:not(:first-child){display:block}
+.emp.mod{grid-template-columns:120px 1fr}.emp.mod .emp-b span{color:var(--no-grafico);font-weight:600;font-size:14px;display:grid;place-items:center;overflow:hidden;border-radius:3px}
+@media(min-width:721px){body.tela-mundo .pq-l{grid-template-columns:minmax(150px,1.2fr) minmax(50px,1fr) 60px}}
+@media(max-width:720px){body.tela-mundo .pq-l{grid-template-columns:1fr auto}}
+.pq-l>b{white-space:nowrap}
+@media(max-width:720px){.mv{grid-template-columns:1fr 84px 40px;gap:10px}.mini{width:84px;height:24px}.tri{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 12px}.tri>span:first-child{grid-column:1/-1}.tri.cabeca>span:first-child{display:none}.tri>span:not(:first-child){grid-template-columns:1fr;gap:3px}.emp.mod{grid-template-columns:minmax(0,1fr)}.segmentos{flex-wrap:wrap}.pilulas button{min-height:44px}body.tela-mundo main{padding-top:12px}}
+.mv.dif{grid-template-columns:1fr 60px!important}
+@media(min-width:721px){body.tela-mundo .abas-ia button{padding:0 10px}}
