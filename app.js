@@ -1,422 +1,412 @@
+// Tela do painel, usada na máquina e no site público. A lógica (filtros e contagens) fica em logic.js.
+// LOCAL = painel da máquina: tem também descartadas, situação, motivo e observação. O publicar-painel.py não leva esses dados ao site.
 (function () {
   'use strict';
-  const L = window.VagasLogic;
-  const $ = (id) => document.getElementById(id);
-  const PUBLICO = window.PUBLICO === true;   // versão do site (publicar-painel.py): sem status, motivo, observação e descartadas
-  if (PUBLICO) document.body.classList.add('publico');
-  const VAGAS_TODAS = window.VAGAS || [];
-  // Duplicatas entre plataformas (mesma empresa+título já contada) ficam fora de todas as contagens.
-  const VAGAS = VAGAS_TODAS.filter((v) => !v.duplicata_de);
-  const N_DUP = VAGAS_TODAS.length - VAGAS.length;
-  // Conceitos e rótulos vêm do perfil no banco (data.js / data.exemplo.js); sem eles o bloco fica vazio, mas a página abre.
-  L.configurarVocab(window.NIVEIS, window.TIPOS_CARGO);   // níveis e tipos de cargo do perfil (banco)
-  const COMP = L.compilar(window.CONCEITOS || []);
-  if (window.PERFIL && window.PERFIL.rotulo_conceitos) $('pedem-titulo').textContent = window.PERFIL.rotulo_conceitos;
-  L.marcar(VAGAS, COMP);
-  // Pais/filhos de etiqueta (SQL e SQL Server...) e grupo de cada etiqueta, calculados pelos dados (tabela "Exigido x desejável").
-  const TODAS_TECS = [...new Set(VAGAS.reduce((a, v) => a.concat(v.tecs || []), []))];
-  const PAIS = L.paisFilhos(TODAS_TECS);
-  const GRUPO_TEC = new Map(TODAS_TECS.map((t) => [t, L.grupoDaTec(t, COMP)]));
-  const PES = { grupo: '', todas: false, col: 'e', dir: -1 };   // col/dir: ordenação pelo cabeçalho (padrão: mais vagas exigindo primeiro)
-  const paisSemRotulo = [...PAIS.keys()].filter((p) => L.PAIS_GENERICOS.indexOf(p) < 0);
-  if (paisSemRotulo.length && window.console) console.warn('Etiquetas-pai sem rótulo "(menção genérica)" (só tooltip de sobreposição):', paisSemRotulo.join(', '));
+  const L = window.VagasLogic, $ = (id) => document.getElementById(id), C = $('conteudo');
+  if (!window.VAGAS) { C.textContent = 'Não foi possível carregar os dados. Verifique a internet e recarregue a página.'; return; }
 
-  function el(tag, attrs, kids) {
-    const e = document.createElement(tag);
-    Object.keys(attrs || {}).forEach((k) => {
-      if (k === 'text') e.textContent = attrs[k];
-      else if (k === 'class') e.className = attrs[k];
-      else if (k.indexOf('on') === 0) e.addEventListener(k.slice(2), attrs[k]);
-      else e.setAttribute(k, attrs[k]);
-    });
-    (kids || []).forEach((c) => e.appendChild(typeof c === 'string' ? document.createTextNode(c) : c));
+  const LOCAL = window.PUBLICO !== true;
+
+  // ---------- dados ----------
+  const REF = (() => { const g = /^(\d{2})\/(\d{2})\/(\d{4})/.exec(window.GERADO_EM); if (!g) return new Date().toISOString().slice(0, 10); return g[3] + '-' + g[2] + '-' + g[1]; })();
+  const VAGAS = window.VAGAS.filter((v) => !v.duplicata_de);
+  L.configurarVocab(window.NIVEIS, window.TIPOS_CARGO);
+  const COMP = L.compilar(window.CONCEITOS);
+  L.marcar(VAGAS, COMP);
+  VAGAS.forEach((v) => { v._idade = L.idadeDe(v, REF); v._ia = new Set(v.ia || []); });
+  const FREQ = new Map(); VAGAS.forEach((v) => (v.tecs || []).forEach((t) => FREQ.set(t, (FREQ.get(t) || 0) + 1)));
+  const PAIS = L.paisFilhos([...FREQ.keys()]);
+  const GRUPO_TEC = new Map([...FREQ.keys()].map((t) => [t, L.grupoDaTec(t, COMP)]));
+
+  const SITUACAO = new Map(L.ETAPAS), situacao = (v) => SITUACAO.get(v.status) || v.status;
+  const NAO = 'Não informado', MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+  const regiao = (v) => ({ Nacional: 'Brasil', Internacional: 'Exterior' })[L.abrangenciaDe(v)] || 'A classificar';
+  const nivel = (v) => { const n = L.nivelDe(v); return n === 'Pleno/Sênior' ? 'Pleno ou sênior' : n; };
+  const mesNome = (m) => { const [a, n] = m.split('-'); return n ? MESES[n - 1] + (a === REF.slice(0, 4) ? '' : ' de ' + a) : m; };
+  // Uso de IA que a vaga descreve. As marcas vêm prontas no data.js (regra_ia.py).
+  const USOS = ['Só para programar', 'Programar e construir', 'Só para construir', 'Cita sem detalhar', 'Não cita IA'];
+  const usoIA = (v) => { const u = v._ia.has('usar'), c = v._ia.has('construir'); return USOS[u && c ? 1 : u ? 0 : c ? 2 : v._ia.has('cita') ? 3 : 4]; };
+  const br = (n) => Number(n).toLocaleString('pt-BR');
+  const pct = (n, t) => (t ? Math.round((100 * n) / t) : 0);
+  const vagasTxt = (n) => br(n) + (n === 1 ? ' vaga' : ' vagas');
+  const dBR = (s) => String(s || '').split('-').reverse().join('/');
+  const soma = (iso, d) => { const x = new Date(iso + 'T00:00Z'); x.setUTCDate(x.getUTCDate() + d); return x.toISOString().slice(0, 10); };
+  // nomes das etiquetas de tecnologia que já aparecem em português no resto do painel
+  const TEC = { REST: 'APIs REST', Microservices: 'Microsserviços' };
+  const tecNome = (t) => TEC[t] || L.rotuloTec(t, PAIS);
+  const GRUPOS = [['Arquitetura e padrões', 'Arquitetura'], ['Infraestrutura e entrega', 'Infraestrutura e entrega'], ['Dados', 'Dados'], ['Mensageria', 'Mensageria'], ['Nuvem', 'Nuvem'], ['Front-end e IA', 'Front-end e IA'],
+    ['Qualidade e operação', 'Qualidade'], ['APIs e integração', 'APIs'], ['Versões do .NET', 'Versões do .NET'], ['Bibliotecas e estilo de API (.NET)', 'Bibliotecas .NET']];
+  // Verde e lilás são só de Brasil e Exterior. Cada outro assunto tem a sua cor, e o cinza é sempre "não informado".
+  const COR = { Brasil: 'verde', Exterior: 'lilas', 'Sênior': 'ceu', Pleno: 'amar', 'Pleno ou sênior': 'rosa', 'Júnior': 'oliva', Desenvolvimento: 'indigo', 'Liderança': 'laranja', Arquitetura: 'rosa',
+    LinkedIn: 'ceu', Indeed: 'laranja', Programathor: 'rosa', Remoto: 'turq', 'Híbrido': 'indigo', Presencial: 'coral', [NAO]: 'cinza', 'Não classificado': 'cinza', 'A classificar': 'cinza',
+    'Até 14 dias': 'turq', '15 a 30 dias': 'amar', 'Mais de 30 dias': 'coral', Desconhecida: 'cinza', 'Só para programar': 'ceu', 'Programar e construir': 'rosa', 'Só para construir': 'amar', 'Cita sem detalhar': 'acento', 'Não cita IA': 'cinza', USD: 'turq', GBP: 'rosa', EUR: 'ceu', CAD: 'coral' };
+  const COR_GRUPO = { 'Arquitetura e padrões': 'indigo', 'Infraestrutura e entrega': 'laranja', Dados: 'turq', Mensageria: 'rosa', Nuvem: 'ceu', 'Front-end e IA': 'amar', 'Qualidade e operação': 'oliva', 'APIs e integração': 'coral',
+    'Versões do .NET': 'orq', 'Bibliotecas e estilo de API (.NET)': 'areia', [L.GRUPO_BASE]: 'acento' };
+  const corGrupo = (g) => 'var(--' + (COR_GRUPO[g] || 'cinza') + ')';
+  const cor = (k) => 'var(--' + (COR[k] || 'acento') + ')';
+
+  // ---------- elementos ----------
+  function el(tag, a, filhos) {
+    const e = document.createElement(tag); a = a || {};
+    Object.keys(a).forEach((k) => { if (a[k] == null) return; if (k.slice(0, 5) === 'aria-') { e.setAttribute(k, String(a[k])); return; } if (a[k] === false) return; if (k === 'text') e.textContent = a[k]; else if (k === 'class') e.className = a[k]; else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), a[k]); else e.setAttribute(k, a[k] === true ? '' : a[k]); });
+    [].concat(filhos || []).forEach((c) => { if (c != null && c !== false) e.append(c); });
     return e;
   }
-  const limpa = (n) => { while (n.firstChild) n.removeChild(n.firstChild); };
-  const linkDe = (v) => v.link || (v.linkedin_id ? 'https://www.linkedin.com/jobs/view/' + v.linkedin_id + '/' : '');
+  const SVG = 'http://www.w3.org/2000/svg';
+  function sv(tag, a, texto) { const e = document.createElementNS(SVG, tag); Object.keys(a).forEach((k) => e.setAttribute(k, a[k])); if (texto != null) e.textContent = texto; return e; }
+  const ICONES = { visao: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z', exigido: 'M4 6l2 2 3-4M4 14l2 2 3-4M13 7h7M13 15h7', ia: 'M12 3l1.900 5.100L19 10l-5.100 1.900L12 17l-1.900-5.100L5 10l5.100-1.900zM19 16v4M17 18h4', mercado: 'M5 20V11M12 20V4M19 20v-6', perfil: 'M12 3a9 9 0 1 0 9 9h-9zM15 3.5A9 9 0 0 1 20.5 9H15z', regioes: 'M12 21s-7-6-7-11a7 7 0 0 1 14 0c0 5-7 11-7 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
+    salarios: 'M12 3v18M16.5 7.5C15.5 6 14 5.500 12 5.500c-2.500 0-4.500 1.200-4.500 3.200 0 4.300 9.500 2.300 9.500 6.600 0 2-2 3.200-5 3.200-2.300 0-4-.8-5-2.500', tendencias: 'M3 17l6-6 4 4 8-9M15 6h6v6', vagas: 'M4 8h16v11H4zM9 8V5h6v3M4 13h16', sobre: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 7.500v.1',
+    recolher: 'M4 4h16v16H4zM9 4v16M16 9l-3 3 3 3', seta: 'M6 9l6 6 6-6', x: 'M6 6l12 12M18 6L6 18', volta: 'M15 5l-7 7 7 7', menu: 'M4 7h16M4 12h16M4 17h16', filtro: 'M4 6h16M7 12h10M10 18h4' };
+  function icone(n, cls) { const s = sv('svg', { viewBox: '0 0 24 24', class: 'i ' + (cls || ''), 'aria-hidden': 'true' }); s.append(sv('path', { d: ICONES[n] })); return s; }
+  const memoria = { ler(k) { try { return localStorage.getItem('mercado-' + k); } catch (e) { return null; } }, gravar(k, v) { try { localStorage.setItem('mercado-' + k, v); } catch (e) { /* sem armazenamento, segue sem lembrar */ } } };
+  const botao = (cls, a, filhos) => el('button', Object.assign({ type: 'button', class: cls }, a), filhos);
 
-  const F = { q: '', status: 'ativas', plataforma: '', salario: '', idade: '', candidatura: '', nivel: '', abrangencia: '', remoto: '', modelo: '', tipo: '', origem: '', qualidade: '', conceito: '', obs: false };
-  let ordem = { col: 'data_vista', dir: -1 };
-
-  // Data de referência de "Dias abertas": dia da exportação (GERADO_EM); se não for válida, hoje.
-  const REF = (function () {
-    const g = /^(\d{2})\/(\d{2})\/(\d{4})/.exec(window.GERADO_EM || ''), h = new Date();
-    return g ? g[3] + '-' + g[2] + '-' + g[1] : h.getFullYear() + '-' + String(h.getMonth() + 1).padStart(2, '0') + '-' + String(h.getDate()).padStart(2, '0');
-  })();
-  const diasDe = (v) => L.diasAbertas(v, REF);
-  VAGAS.forEach((v) => { v._idade = L.idadeDe(v, REF); });
-  const dBR = (s) => String(s || '').split('-').reverse().join('/');
-  const idadeDica = (v) => (v._idade.d == null ? 'Sem data' : (v._idade.tipo === 'min' ? 'Pelo menos ' : v._idade.tipo === 'aprox' ? 'Cerca de ' : '') + v._idade.d + ' dias, contados até ' + dBR(REF) +
-    ' (' + (v.po || 'data de publicação') + '; desde ' + dBR(v.pb || v.publicada_em || v.data_vista) + ')') + '. Faixa: ' + v._idade.faixa;
-  const candDica = (v) => (v.ca === 'aberta' ? 'Aceitava candidatura' : v.ca === 'nao_aceita_agora' ? 'A página dizia "Não aceita candidaturas agora"' : 'A página dizia "Não aceita mais candidaturas"') + ' em ' + dBR(v.cd);
-  const idadeTag = (v) => el('span', { class: 'idd idd-' + L.IDADES.indexOf(v._idade.faixa), title: idadeDica(v), text: v._idade.txt });
-  const tituloCel = (v) => el('td', {}, [v.titulo + (L.temObs(v) ? ' ⚑' : '')].concat(L.fechadaDe(v) ? [el('span', { class: 'st st-fechada', title: candDica(v), text: 'fechada' })] : []));
-  const cel = (rotulo, e) => { e.setAttribute('data-l', rotulo); return e; };   // rótulo do campo quando a linha vira cartão
-
-  $('gerado').textContent = window.GERADO_EM && window.GERADO_EM !== 'exemplo' ? 'dados atualizados em ' + window.GERADO_EM : '';
-  if (window.__demo) $('demo').hidden = false;
-
-  function preencheSelect(id, rotulo, valores, extra) {
-    const s = $(id); limpa(s);
-    (extra || [['', rotulo]]).concat(valores.map((v) => [v, v])).forEach((p) => s.appendChild(el('option', { value: p[0], text: p[1] })));
+  // ---------- estado ----------
+  const VAZIO = { q: '', regiao: '', nivel: '', modelo: '', periodo: '', tipo: '', plataforma: '', salario: '', idade: '', candidatura: '', qualidade: '', origem: '', ia: '', situacao: '', obs: '' };
+  const F = Object.assign({}, VAZIO);
+  const E = { rota: '', cita: null, painel: null, vaga: null, sel: '', abertos: new Set(), ordem: 'recente', dir: 1, mostra: 30, listaMostra: 30, pes: { grupo: '', col: 'e', dir: -1, todas: false, mais: false }, locais: false, fechouVaga: false };
+  let base = [];
+  function filtrar() {
+    let l = L.filtrar(VAGAS, { status: LOCAL ? F.situacao || 'ativas' : '', q: F.q, abrangencia: { Brasil: 'Nacional', Exterior: 'Internacional' }[F.regiao] || '', modelo: F.modelo === 'Não remoto' ? '' : F.modelo, remoto: F.modelo === 'Não remoto' ? F.modelo : '',
+      tipo: F.tipo, plataforma: F.plataforma, salario: F.salario, idade: F.idade, candidatura: F.candidatura, qualidade: F.qualidade, origem: F.origem });
+    if (F.ia === 'Cita IA') l = l.filter((v) => v._ia.size); else if (F.ia === 'Não cita IA') l = l.filter((v) => !v._ia.size);
+    else if (F.ia) l = l.filter((v) => v._ia.has(F.ia));
+    if (F.obs) l = l.filter((v) => L.temObs(v) === (F.obs === 'Com observação'));
+    if (F.nivel) l = l.filter((v) => nivel(v) === F.nivel);
+    if (/^\d{4}-/.test(F.periodo)) l = l.filter((v) => L.mesDe(v) === F.periodo);
+    else if (F.periodo) { const d = soma(REF, 1 - F.periodo); l = l.filter((v) => (v.data_vista || '') >= d); }
+    return l;
   }
-  const unicos = (fn) => [...new Set(VAGAS.map(fn))].sort();
-  preencheSelect('f-status', '', L.ETAPAS.map((e) => e[0]), [['ativas', 'Ativas (sem descartadas)'], ['todas', 'Todas']]);
-  [...$('f-status').options].forEach((o) => { const e = L.ETAPAS.find((x) => x[0] === o.value); if (e) o.textContent = e[1]; });
-  preencheSelect('f-nivel', 'Nível: todos', unicos(L.nivelDe));
-  preencheSelect('f-abrangencia', 'Local: todos', unicos(L.abrangenciaDe));
-  preencheSelect('f-remoto', 'Remoto ou não: todos', unicos(L.remotoDe));
-  preencheSelect('f-modelo', 'Modelo: todos', unicos(L.modeloDe));
-  preencheSelect('f-tipo', 'Tipo: todos', unicos(L.tipoDe));
-  preencheSelect('f-plataforma', 'Plataforma: todas', unicos(L.plataformaDe));
-  preencheSelect('f-salario', 'Salário: todas as faixas', L.FAIXAS.filter((f) => VAGAS.some((v) => L.faixaSalarioDe(v) === f)));
-  preencheSelect('f-idade', 'Idade: todas', L.IDADES);
-  preencheSelect('f-candidatura', 'Candidatura: todas', L.CANDIDATURAS);
-  preencheSelect('f-origem', 'Registro: todos', unicos((v) => v.origem || '?'));
-  preencheSelect('f-qualidade', 'Nota: todas', ['A', 'B', 'C', 'Sem nota'].filter((q) => VAGAS.some((v) => L.qualidadeDe(v) === q)), [['', 'Nota: todas']]);
-  [...$('f-qualidade').options].forEach((o) => { if (o.value) o.title = 'A: seção de requisitos, peso e data. B: tem seção, falta peso ou data. C: sem seção de requisitos ou sem tecnologia.'; });
+  const citadas = () => (E.cita ? base.filter(E.cita.fn) : base);
 
-  function sincroniza() {
-    F.q = $('q').value; F.status = $('f-status').value; F.nivel = $('f-nivel').value; F.modelo = $('f-modelo').value;
-    F.abrangencia = $('f-abrangencia').value; F.remoto = $('f-remoto').value;
-    F.tipo = $('f-tipo').value; F.origem = $('f-origem').value; F.plataforma = $('f-plataforma').value; F.salario = $('f-salario').value; F.idade = $('f-idade').value; F.candidatura = $('f-candidatura').value; F.qualidade = $('f-qualidade').value; F.obs = $('f-obs').checked;
-    desenha();
+  // ---------- filtros ----------
+  const unicos = (fn) => [...new Set(VAGAS.map(fn))].sort((a, b) => (a === NAO) - (b === NAO) || a.localeCompare(b, 'pt'));
+  const tem = (lista, fn) => { const u = new Set(VAGAS.map(fn)); return lista.filter((x) => u.has(x)); };
+  const CAMPOS = [
+    ['nivel', 'Nível', tem(['Sênior', 'Pleno ou sênior', 'Pleno', 'Júnior', NAO], nivel)],
+    ['modelo', 'Modelo', ['Remoto', 'Híbrido', 'Presencial', ['Não remoto', 'Híbrido ou presencial'], NAO]],
+    ['periodo', 'Período', [['7', 'Últimos 7 dias'], ['14', 'Últimos 14 dias'], ['30', 'Últimos 30 dias']].concat([...new Set(VAGAS.map(L.mesDe))].sort().reverse().map((m) => [m, mesNome(m)])), 'todo'],
+    ['tipo', 'Tipo de cargo', unicos(L.tipoDe)], ['plataforma', 'Plataforma', unicos(L.plataformaDe), 'todas'], ['salario', 'Salário', tem(L.FAIXAS, L.faixaSalarioDe)],
+    ['idade', 'Idade da vaga', L.IDADES, 'todas'], ['candidatura', 'Candidatura', L.CANDIDATURAS, 'todas'], ['qualidade', 'Nota da descrição', tem(['A', 'B', 'C', 'Sem nota'], L.qualidadeDe), 'todas'], ['origem', 'Registro', unicos((v) => v.origem || '?').map((o) => [o, o.charAt(0).toUpperCase() + o.slice(1)])],
+    ['ia', 'IA', ['Cita IA', ['usar', 'IA para programar'], ['construir', 'Construir com IA'], 'Não cita IA'], 'todas']];
+  if (LOCAL) CAMPOS.push(['situacao', 'Situação', L.ETAPAS.filter((e) => VAGAS.some((v) => v.status === e[0])).concat([['todas', 'Todas, com as descartadas']]), 'sem as descartadas'], ['obs', 'Observação', ['Com observação', 'Sem observação'], 'todas']);
+  CAMPOS.forEach(([k, nome, ops, todos], i) => {
+    const s = el('select', { id: 'f-' + k, 'aria-label': nome, title: k === 'qualidade' ? 'A: seção de requisitos, peso e data. B: tem seção, falta peso ou data. C: sem seção de requisitos ou sem tecnologia.' : k === 'periodo' ? 'Pela data em que a vaga foi vista' : null, oninput: () => { F[k] = s.value; mudou(); } },
+      [el('option', { value: '', text: nome + ': ' + (todos || 'todos') })].concat(ops.map((o) => (Array.isArray(o) ? el('option', { value: o[0], text: o[1] }) : el('option', { value: o, text: k === 'qualidade' && o.length === 1 ? 'Nota ' + o : o })))));
+    $(i < 3 ? 'principais' : 'extras').append(s);
+  });
+  ['', 'Brasil', 'Exterior'].forEach((r) => $('regiao').append(botao('', { 'data-r': r, text: r || 'Todas', onclick: () => { F.regiao = r; mudou(); } })));
+  function abreFiltros(sim) { $('extras').hidden = !sim; $('principais').classList.toggle('aberto', sim); document.body.classList.toggle('filtros-abertos', sim); $('mais-filtros').setAttribute('aria-expanded', sim); }
+  $('mais-filtros').onclick = () => abreFiltros($('extras').hidden);
+  $('limpar').onclick = () => { Object.assign(F, VAZIO); E.cita = null; mudou(); };
+  const etiqueta = (t, fn) => botao('etq', { 'aria-label': 'Remover ' + t, onclick: fn }, [t, icone('x')]);
+  function desenhaFiltros() {
+    [...$('regiao').children].forEach((b) => b.setAttribute('aria-pressed', b.dataset.r === F.regiao));
+    CAMPOS.forEach(([k]) => { const s = $('f-' + k); s.value = F[k]; s.classList.toggle('usado', !!F[k]); });
+    const naTela = E.rota === 'vagas' ? citadas() : base, extras = CAMPOS.slice(3).filter(([k]) => F[k]).length;
+    const cel = matchMedia('(max-width:720px)').matches, qt = cel ? CAMPOS.filter(([k]) => F[k]).length : extras;
+    $('mais-filtros').replaceChildren(icone('filtro'), (cel ? 'Filtros' : 'Mais filtros') + (qt ? ' (' + qt + ')' : ''));
+    $('total').textContent = vagasTxt(naTela.length) + ' no filtro';
+    $('limpar').hidden = !Object.keys(F).some((k) => F[k]) && !E.cita;
+    $('etiquetas').replaceChildren();
+    if (F.q) $('etiquetas').append(etiqueta('Busca: ' + F.q, () => { F.q = ''; mudou(); }));
+    if (E.cita && E.rota === 'vagas') $('etiquetas').append(etiqueta(E.cita.rotulo, () => { E.cita = null; mudou(); }));
   }
-  ['q', 'f-status', 'f-nivel', 'f-abrangencia', 'f-remoto', 'f-modelo', 'f-tipo', 'f-plataforma', 'f-salario', 'f-idade', 'f-candidatura', 'f-origem', 'f-qualidade', 'f-obs'].forEach((id) => $(id).addEventListener('input', sincroniza));
-  $('limpar').addEventListener('click', () => {
-    $('q').value = ''; $('f-status').value = 'ativas'; ['f-nivel', 'f-abrangencia', 'f-remoto', 'f-modelo', 'f-tipo', 'f-plataforma', 'f-salario', 'f-idade', 'f-candidatura', 'f-origem', 'f-qualidade'].forEach((i) => { $(i).value = ''; });
-    $('f-obs').checked = false; F.conceito = ''; sincroniza();
-  });
-  $('conceito-ativo').addEventListener('click', () => { F.conceito = ''; desenha(); });
-  $('fechar').addEventListener('click', () => { $('detalhe').hidden = true; });
-  document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape') return;
-    if (!$('detalhe').hidden) $('detalhe').hidden = true; else $('lista').hidden = true;
-  });
-  $('exportar').addEventListener('click', () => {
-    const blob = new Blob(['﻿' + L.csv(L.filtrar(VAGAS, F), PUBLICO)], { type: 'text/csv;charset=utf-8' });
-    const a = el('a', { href: URL.createObjectURL(blob), download: 'vagas-filtradas.csv' });
-    document.body.appendChild(a); a.click(); a.remove();
-  });
+  function mudou() { base = filtrar(); E.mostra = 30; E.listaMostra = 30; if (E.rota === 'vagas') E.vaga = null; desenha(); }
 
-  const PAL = ['#6366f1', '#06b6d4', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#f97316', '#14b8a6'];
-  function cor(host, i) { host.style.setProperty('--c', PAL[i % PAL.length]); }
-
-  function barras(host, dados, opts) {
-    limpa(host);
-    const max = Math.max.apply(null, dados.map((d) => d.n).concat([1]));
+  // ---------- peças dos gráficos ----------
+  // Todo item clicável abre a lista de vagas dele. "chave" marca a linha aberta e devolve o foco ao fechar.
+  function clica(e, chave, titulo, rotulo, fn, dica) {
+    e.dataset.k = chave; if (E.sel === chave) e.classList.add('sel');
+    if (e.namespaceURI !== SVG) e.classList.add('clicavel');
+    if (e.tagName !== 'BUTTON') { e.setAttribute('role', 'button'); e.setAttribute('tabindex', '0'); e.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); e.dispatchEvent(new MouseEvent('click', { bubbles: true })); } }); }
+    e.addEventListener('click', () => { if (E.sel === chave && !$('painel').hidden) return fecharPainel(); E.painel = { titulo, rotulo, fn, dica }; E.vaga = null; E.sel = chave; E.listaMostra = 30; marca(); desenhaPainel(true); });
+    return e;
+  }
+  const marca = () => C.querySelectorAll('[data-k]').forEach((e) => e.classList.toggle('sel', e.dataset.k === E.sel));
+  const cab = (titulo, sub, caminho) => el('div', { class: 'cab' }, [caminho && el('p', { class: 'caminho', text: caminho }), el('h1', { text: titulo }), sub && el('p', { class: 'sub', text: sub })]);
+  const card = (titulo, filhos, cls) => el('section', { class: 'card ' + (cls || '') }, [titulo && el('h2', { text: titulo })].concat(filhos));
+  const legenda = (itens) => el('div', { class: 'leg' }, itens.map((k) => el('span', Array.isArray(k) ? { style: '--c:' + k[1], text: k[0] } : { style: '--c:' + cor(k), text: k })));
+  const vazio = () => el('p', { class: 'vazio', text: 'Nenhuma vaga com estes filtros.' });
+  function barras(dados) {
+    const max = Math.max(1, ...dados.map((d) => d.n));
+    return dados.map((d) => clica(el('div', { class: 'bar', title: d.dica }, [el('span', { text: d.nome }), el('span', { class: 'tr' }, el('i', { style: 'width:' + (100 * d.n) / max + '%;background:' + (d.cor || 'var(--acento)') })), el('span', { class: 'vl' }, [br(d.n), d.p != null && el('small', { text: d.p + '%' })])]), d.k, d.titulo, d.rotulo || d.nome, d.fn, d.dica));
+  }
+  const ordenaNao = (l) => l.sort((a, b) => (COR[a.k] === 'cinza') - (COR[b.k] === 'cinza') || (b.k === 'Brasil') - (a.k === 'Brasil') || b.n - a.n);
+  function rosca(id, titulo, fn, frase) {
+    const dados = ordenaNao(L.contar(base, fn)), t = base.length, R = 80, P = 2 * Math.PI * R, s = sv('svg', { viewBox: '0 0 204 204', role: 'group', 'aria-label': titulo });
+    let ini = 0;
     dados.forEach((d) => {
-      const on = opts && opts.ativo && opts.ativo === d.k;
-      const linha = el('div', { class: 'barra' + (on ? ' on' : ''), title: d.tip || d.k }, [
-        el('span', { class: 'nm', text: d.nome || d.k }),
-        el('span', { class: 'tr' }, [el('span', { class: 'pr', style: 'display:block;width:' + Math.round((100 * d.n) / max) + '%' })]),
-        d.cols ? el('span', { class: 'vl multi' }, d.cols.map((t) => el('span', { text: t }))) : el('span', { class: 'vl', text: d.rot || String(d.n) })
-      ]);
-      if (opts && opts.click) linha.addEventListener('click', () => opts.click(d.k, d.tip));
-      host.appendChild(linha);
+      const a = (P * d.n) / t, vao = dados.length > 1 ? 3 : 0, c = sv('circle', { cx: 102, cy: 102, r: R, style: 'stroke:' + cor(d.k), 'stroke-dasharray': Math.max(a - vao, 1) + ' ' + P, 'stroke-dashoffset': -ini, transform: 'rotate(-90 102 102)' });
+      c.append(sv('title', {}, d.k + ': ' + vagasTxt(d.n) + ' (' + pct(d.n, t) + '%)')); c.addEventListener('click', () => s.parentNode.querySelector('[data-k="' + id + d.k + '"]').click()); s.append(c); ini += a;
     });
+    s.append(sv('text', { x: 102, y: 106 }, br(t)), sv('text', { x: 102, y: 126 }, t === 1 ? 'vaga' : 'vagas'));
+    return card(titulo, el('div', { class: 'rosca' }, [s, el('div', { class: 'rosca-l' }, dados.map((d) => clica(el('div', { title: vagasTxt(d.n) }, [el('span', { class: 'nome-cor', style: '--c:' + cor(d.k), text: d.k }), el('b', { text: (pct(d.n, t) || '<1') + '%' })]), id + d.k, frase(d.k), titulo + ': ' + d.k, (v) => fn(v) === d.k)))]));
+  }
+  function empilhada(id, titulo, fn, assunto, ordem) {
+    const todos = ordenaNao(L.contar(base, fn)).map((d) => d.k);
+    if (ordem) todos.sort((a, b) => ordem.indexOf(a) - ordem.indexOf(b));
+    return card(null, [el('div', { class: 'tit' }, [el('h2', { text: titulo }), legenda(todos)])].concat(['Brasil', 'Exterior'].map((r) => {
+      const l = base.filter((v) => regiao(v) === r); if (!l.length) return null;
+      const m = todos.map((k) => ({ k, n: l.filter((v) => fn(v) === k).length })).filter((d) => d.n);
+      return el('div', { class: 'emp' }, [el('span', { text: r }), el('div', { class: 'emp-b' }, m.map((d) => { const p = pct(d.n, l.length); return clica(botao((p < 11 ? 'pq ' : '') + (COR[d.k] === 'cinza' ? 'cz' : ''), { style: '--c:' + cor(d.k) + ';width:' + (100 * d.n) / l.length + '%', title: d.k + ': ' + vagasTxt(d.n) + ' (' + p + '%)', 'aria-label': r + ', ' + d.k + ', ' + p + '%', text: p >= 3 ? p + '%' : '' }), id + r + d.k, d.k + ', ' + r, assunto + ': ' + d.k + ', ' + r, (v) => regiao(v) === r && fn(v) === d.k); })),
+        el('p', { class: 'emp-t', text: m.map((d) => d.k + ' ' + pct(d.n, l.length) + '%').join(' · ') })]);
+    })), 'larga');
+  }
+  function colunas(id, dados) {
+    const max = Math.max(1, ...dados.map((d) => d.n));
+    return el('div', { class: 'cols' }, dados.map((d) => clica(el('div', { title: vagasTxt(d.n) }, [el('b', { text: br(d.n) }), el('small', { style: 'min-height:0', text: pct(d.n, base.length) + '%' }), el('i', { style: '--c:' + (d.cor || 'var(--ceu)') + ';height:' + (155 * d.n) / max + 'px' }), el('small', { text: d.nome })]), id + d.nome, d.titulo, d.titulo, d.fn)));
   }
 
-  function desenha() {
-    const lista = L.filtrar(VAGAS, F);
-    // KPIs
-    const k = $('kpis'); limpa(k);
-    const mg = /^(\d{2})\/(\d{2})\/(\d{4}) \d{2}:\d{2}$/.exec(window.GERADO_EM || '');
-    const d0 = new Date();
-    // mês de referência = mês da exportação (GERADO_EM); se não for válido, usa o relógio
-    const hoje = mg ? mg[3] + '-' + mg[2] : d0.getFullYear() + '-' + String(d0.getMonth() + 1).padStart(2, '0');
-    [[VAGAS.length, PUBLICO ? 'vagas no painel' : 'vagas no banco'], [lista.length, 'no filtro atual'],
-     [VAGAS.filter((v) => v.status === 'interessa').length, 'interessa', 'priv'],
-     [VAGAS.filter((v) => v.status === 'candidatei').length, 'candidatei', 'priv'],
-     [VAGAS.filter((v) => L.mesDe(v) === hoje).length, PUBLICO ? 'vistas neste mês (o gráfico "Por mês" segue os filtros)' : 'vistas neste mês (inclui descartadas; o gráfico "Por mês" segue os filtros)'],
-     [VAGAS.filter(L.temObs).length, 'com observação', 'priv'],
-     [VAGAS.filter((v) => L.faixaSalarioDe(v) !== 'Não informado').length, 'com salário informado'],
-     [N_DUP, 'duplicatas entre plataformas (ocultas)'],
-     [['A', 'B', 'C'].map((q) => q + ' ' + lista.filter((v) => L.qualidadeDe(v) === q).length).join(' · '), 'nota de qualidade da descrição (A, B, C) no filtro atual'],
-     [lista.filter((v) => v._idade.faixa === L.IDADES[0] && !L.fechadaDe(v)).length, 'até 14 dias e sem aviso de fechada (no filtro atual)'],
-     [lista.filter((v) => diasDe(v) != null).length + ' de ' + lista.length, 'com data de publicação (no filtro atual)']]
-      .concat((function () {
-        const ds = lista.map(diasDe).filter((x) => x != null);
-        return ds.length >= 10 ? [[Math.round(L.mediana(ds)) + ' dias', 'mediana de dias abertas (n=' + ds.length + ')']] : [];   // n<10: não mostra, como no salário
-      })()).filter((p) => !(PUBLICO && p[2] === 'priv')).forEach((p) =>
-      k.appendChild(el('div', { class: 'kpi', style: '--c:' + PAL[(k.children.length * 2) % PAL.length] }, [el('b', { class: String(p[0]).length > 12 ? 'peq' : '', text: String(p[0]) }), el('span', { text: p[1] })])));
-    // Funil
-    const fu = $('funil'); limpa(fu);
-    L.contarEtapas(VAGAS).forEach((e) => {
-      const d = el('div', { class: 'etapa e-' + e.chave + (F.status === e.chave ? ' on' : '') }, [el('b', { text: String(e.n) }), el('span', { text: e.k })]);
-      d.addEventListener('click', () => { F.status = F.status === e.chave ? 'ativas' : e.chave; $('f-status').value = F.status; desenha(); });
-      fu.appendChild(d);
-    });
-    // Conceito ativo
-    const ca = $('conceito-ativo'); ca.hidden = !F.conceito; ca.textContent = F.conceito ? 'cita: ' + F.conceito + '  ✕' : '';
-    // O que pedem (calculado sobre o filtro SEM o conceito, para poder trocar de item)
-    const semConceito = L.filtrar(VAGAS, Object.assign({}, F, { conceito: '' }));
-    const nacL = semConceito.filter((v) => L.abrangenciaDe(v) === 'Nacional'), intL = semConceito.filter((v) => L.abrangenciaDe(v) === 'Internacional');
-    $('pedem-sub').textContent = '(' + semConceito.length + ' vagas: ' + nacL.length + ' nacionais · ' + intL.length + ' internacionais · ' + (semConceito.length - nacL.length - intL.length) + ' sem classificação, só no total)';
-    const pc = (arr, nome) => (arr.length ? Math.round((100 * arr.filter((v) => v._c && v._c.has(nome)).length) / arr.length) + '%' : '—');
-    const host = $('pedem'); limpa(host);
-    L.contarConceitos(semConceito, COMP).forEach((g, gi) => {
-      const bloco = el('div', { class: 'grupo' }, [el('h3', { text: g.grupo })]);
-      cor(bloco, gi);
-      const cont = el('div'); bloco.appendChild(cont);
-      barras(cont, g.itens.map((i) => ({ k: i.nome, n: i.n, cols: [i.pct + '% (' + i.n + ')', 'BR ' + pc(nacL, i.nome), 'INT ' + pc(intL, i.nome)] })), {
-        click: (nome) => abrirLista(nome, semConceito.filter((v) => v._c && v._c.has(nome)))
-      });
-      host.appendChild(bloco);
-    });
-    // Exigido x desejável (campo peso do banco), sobre as vagas do filtro com seção de requisitos
-    (function () {
-      const h = $('pesos'); limpa(h);
-      const r = L.contarPesos(semConceito);
-      $('pesos-sub').textContent = '(base: ' + r.base + ' de ' + r.total + ' vagas do filtro)';
-      const ler = $('pesos-ler-corpo'); limpa(ler);
-      ler.appendChild(el('ul', {}, [
-        'Base: ' + r.base + ' das ' + r.total + ' vagas do filtro têm seção de requisitos ou diferenciais; vagas só em prosa ficam de fora. O percentual é sobre essa base, não sobre as vagas que citam a tecnologia (o número entre parênteses é a contagem de vagas).',
-        '"Citam": quantas vagas da base citam a tecnologia. Não divida "Citam" pelo percentual: o percentual usa as ' + r.base + ' vagas da base, não só as que citam. Linhas com menos de 10 vagas (n<10) aparecem apagadas: um percentual de 1 a 3 vagas não é informação.',
-        'Ordenar: clique no título de uma coluna (Tecnologia, Citam, Exigido, Desejável, Mencionado, Só no título, Com "ou"); clique de novo para inverter. Para voltar ao padrão, clique em "Exigido" até aparecer a seta para baixo. "Com ou" ordena pela parcela das linhas exigidas; só tem valor nas 4 tecnologias que mostram essa coluna.',
-        '"Só no título": o cargo traz a tecnologia, mas a descrição não a exige; fica fora do "Exigido" para não inflá-lo.',
-        '"Mencionado": aparece só em responsabilidades ou sobre a vaga; peso pouco verificado.',
-        '"Com ou": parte das linhas exigidas com alternativa ("Kafka ou RabbitMQ"). É um mínimo: listas como "e.g., Kafka, RabbitMQ" não entram, e a alternativa conta como exigido.',
-        'Etiquetas do mesmo assunto são vagas diferentes, não subconjuntos (SQL e SQL Server; Azure e Azure DevOps; .NET e .NET Core; GitHub e GitHub Actions; AWS e AWS Lambda). Para a soma, abra a lista de cada uma.',
-        'Peso classificado por heurística (amostra de 30 vagas, 99% de acerto); pares sem peso (descrição em prosa) ficam de fora. Clique numa linha para ver as vagas.'
-      ].map((t) => el('li', { text: t }))));
-      const ch = $('pesos-chips'); limpa(ch);
-      if (!r.linhas.length) { h.appendChild(el('p', { text: 'Nenhuma vaga do filtro tem seção de requisitos.' })); return; }
-      // chips de grupo: só os grupos que têm tecnologia na tabela; "Outras" só aparece se alguma tecnologia não cair em grupo
-      const ordemG = COMP.map((g) => g.grupo).concat([L.GRUPO_BASE, L.GRUPO_OUTRAS]);
-      const cont = {}; r.linhas.forEach((x) => { const g = GRUPO_TEC.get(x.nome) || L.GRUPO_OUTRAS; cont[g] = (cont[g] || 0) + 1; });
-      if (PES.grupo && !cont[PES.grupo]) PES.grupo = '';
-      [['', 'Todas (' + r.linhas.length + ')']].concat(ordemG.filter((g) => cont[g]).map((g) => [g, g + ' (' + cont[g] + ')'])).forEach((p) =>
-        ch.appendChild(el('span', { class: 'chip' + (PES.grupo === p[0] ? ' on' : ''), text: p[1], title: 'O número entre parênteses conta tecnologias, não vagas.', onclick: () => { PES.grupo = p[0]; desenha(); } })));
-      ch.appendChild(el('span', { class: 'mut chipnota', text: 'Os números dos chips contam tecnologias, não vagas.' }));
-      const lin0 = r.linhas.filter((x) => !PES.grupo || (GRUPO_TEC.get(x.nome) || L.GRUPO_OUTRAS) === PES.grupo);
-      const padrao = PES.col === 'e' && PES.dir === -1;     // padrão = a ordem que já vem de contarPesos (exigido, desejável, citam)
-      const lin = padrao ? lin0 : lin0.slice().sort((a, b) => {
-        // "Com ou" só tem valor nas 4 tecnologias de OU_TAGS (a coluna mostra a parcela das linhas exigidas); as demais ficam no fim
-        const ouv = (x) => (L.OU_TAGS.indexOf(x.nome) >= 0 && x.e ? x.ou / x.e : -1);
-        const c = PES.col === 'nome' ? a.nome.localeCompare(b.nome, 'pt') : PES.col === 'ou' ? ouv(a) - ouv(b) : (a[PES.col] - b[PES.col]);
-        return c * PES.dir || (b.e - a.e) || a.nome.localeCompare(b.nome, 'pt');
-      });
-      const NOMES_COL = { nome: 'Tecnologia', n: 'Citam', e: 'Exigido', d: 'Desejável', m: 'Mencionado', ts: 'Só no título', ou: 'Com "ou"' };
-      const cab = (chave, txt, cls, title) => el('th', { class: cls || '', title: (title ? title + '. ' : '') + 'Clique para ordenar.', text: txt + (PES.col === chave ? (PES.dir > 0 ? ' ▲' : ' ▼') : ''),
-        onclick: () => { if (PES.col === chave) PES.dir = -PES.dir; else { PES.col = chave; PES.dir = chave === 'nome' ? 1 : -1; } desenha(); } });
-      const pt = (n) => String(n).replace('.', ',');     // 4.4 -> 4,4
-      const mostrar = lin.slice(0, PES.todas ? 40 : 25);
-      const maxT = Math.max.apply(null, mostrar.map((x) => x.pe + x.pd + x.pm).concat([1]));
-      const t = el('table', { class: 'sal' }, [el('thead', {}, [el('tr', {}, [
-        cab('nome', 'Tecnologia'), cab('n', 'Citam', '', 'Vagas da base que citam a tecnologia'), cab('e', 'Exigido'), cab('d', 'Desejável'),
-        cab('m', 'Mencionado', 'sec'), cab('ts', 'Só no título', 'sec'), cab('ou', 'Com "ou"', '', 'Linhas exigidas com alternativa; a ordem usa a contagem'),
-        el('th', { class: 'pbh', text: 'Barra: exigido (cheio), desejável (médio), mencionado (tracejado)' })])])]);
-      const tb = el('tbody'); t.appendChild(tb);
-      mostrar.forEach((x) => {
-        const ouTxt = L.OU_TAGS.indexOf(x.nome) >= 0 ? (x.e ? Math.round((100 * x.ou) / x.e) + '% (' + x.ou + ' de ' + x.e + ')' : '—') : '';
-        const rot = L.rotuloTec(x.nome, PAIS);
-        let tip = x.n + ' vagas da base citam ' + x.nome + '; ' + x.sem + ' sem peso (prosa ou sem menção no texto).';
-        if (PAIS.has(x.nome)) {
-          const fs = PAIS.get(x.nome).map((f) => [f, L.sobreposicao(x.vagas, x.nome, f)]).filter((p) => p[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 3);
-          tip = x.nome + ': vagas que citam "' + x.nome + '" de forma genérica, sem separar produto, versão ou serviço. A mesma vaga pode estar também em outra linha' +
-            (fs.length ? ' (nesta base: ' + fs.map((p) => p[1] + ' de ' + x.n + ' também citam ' + p[0]).join('; ') + ')' : '') + '.\n' + tip;
-        } else {
-          const ps = [...PAIS].filter((p) => p[1].indexOf(x.nome) >= 0).map((p) => [p[0], L.sobreposicao(x.vagas, p[0], x.nome)]).filter((p) => p[1] > 0);
-          if (ps.length) tip = x.nome + ': a mesma vaga pode estar também em ' + ps.map((p) => p[0] + ' (' + p[1] + ' de ' + x.n + ' vagas desta linha)').join(', ') + '; uma linha não está dentro da outra.\n' + tip;
-        }
-        const w = (v) => (v ? 'width:' + (100 * v / maxT).toFixed(1) + '%' : 'width:0');
-        tb.appendChild(el('tr', { class: x.n < 10 ? 'poucos' : '', title: tip, onclick: () => abrirLista(rot + ' (vagas da base)', x.vagas, tip) }, [
-          el('td', { text: rot }),
-          el('td', {}, [String(x.n), x.n < 10 ? el('span', { class: 'aviso', title: 'Menos de 10 vagas: não generalize', text: ' n<10' }) : '']),
-          el('td', { text: pt(x.pe) + '% (' + x.e + ')' }), el('td', { text: pt(x.pd) + '% (' + x.d + ')' }),
-          el('td', { class: 'mut sec', text: pt(x.pm) + '% (' + x.m + ')' }), el('td', { class: 'mut sec', text: x.ts ? String(x.ts) : '' }), el('td', { text: ouTxt }),
-          el('td', { class: 'pb' }, [el('div', { class: 'pbar' }, [el('span', { class: 'e', style: w(x.pe) }), el('span', { class: 'd', style: w(x.pd) }), el('span', { class: 'm', style: w(x.pm) })])])]));
-      });
-      h.appendChild(el('div', { class: 'pscroll' }, [t]));   // rolagem interna: o cabeçalho (sticky) fica fixo enquanto as linhas rolam
-      if (lin.length > 25) h.appendChild(el('p', { class: 'mais' }, [el('button', { type: 'button', text: PES.todas ? 'mostrar só as 25 primeiras' : 'mostrar as 40 primeiras (há ' + lin.length + ' no total)', onclick: () => { PES.todas = !PES.todas; desenha(); } })]));
-      h.appendChild(el('p', { class: 'nota', text: (padrao ? 'Ordem: mais vagas exigindo primeiro (clique no título de uma coluna para ordenar por ela)' : 'Ordem: por "' + NOMES_COL[PES.col] + '" ' + (PES.dir > 0 ? 'crescente' : 'decrescente') + ' (clique de novo para inverter; clique em "Exigido" decrescente para voltar ao padrão)') + '. Barra: exigido (cheio), desejável (médio), mencionado (tracejado), na mesma escala entre as linhas mostradas.' }));
-    })();
-    // Gráficos simples
-    ['g-mes', 'g-idade', 'g-plat', 'g-salario', 'g-nivel', 'g-tipo', 'g-modelo', 'g-abrang', 'g-remoto', 'g-local', 'g-emp'].forEach((id, i) => cor($(id).parentNode, i + 1));
-    const graf = (id, fn, dados) => barras($(id), dados, { click: (k) => abrirLista(k, lista.filter((v) => fn(v) === k)) });
-    graf('g-mes', L.mesDe, L.contar(lista, L.mesDe).sort((a, b) => (a.k < b.k ? -1 : 1)));
-    graf('g-idade', (v) => v._idade.faixa, L.IDADES.map((k) => ({ k, n: lista.filter((v) => v._idade.faixa === k).length })));
-    graf('g-plat', L.plataformaDe, L.contar(lista, L.plataformaDe));
-    (function () {
-      const h = $('g-salario'); limpa(h);
-      const linhas = L.salarioPorMoeda(lista), comSal = linhas.reduce((a, r) => a + r.n, 0);
-      h.appendChild(el('p', { class: 'mut', text: comSal + ' de ' + lista.length + ' vagas do filtro têm salário informado; ' + (lista.length - comSal) + ' não informam.' }));
-      if (!linhas.length) { h.appendChild(el('p', { text: 'Nenhuma vaga do filtro tem salário.' })); return; }
-      const f = (x) => Number(x).toLocaleString('pt-BR', { maximumFractionDigits: 0 });
-      const t = el('table', { class: 'sal' }, [el('thead', {}, [el('tr', {}, ['Moeda / período', 'n', 'mínimo', 'mediana', 'máximo'].map((x) => el('th', { text: x })))])]);
-      const tb = el('tbody'); t.appendChild(tb);
-      linhas.forEach((r) => tb.appendChild(el('tr', { class: r.n < 10 ? 'poucos' : '' }, [
-        el('td', { class: 'dica', title: L.dicaMoedaPeriodo(r.moeda, r.periodo), text: r.moeda + ' · ' + r.periodo }),
-        el('td', {}, [el('b', { text: String(r.n) }), r.n < 10 ? el('span', { class: 'aviso', title: 'Menos de 10 vagas: não generalize', text: ' n<10' }) : ' ']),
-        el('td', { text: f(r.min) }), el('td', { text: f(r.mediana) }), el('td', { text: f(r.max) })])));
-      h.appendChild(t);
-      h.appendChild(el('p', { class: 'mut', text: 'Sem conversão de moeda nem de período. Mínimo e máximo: menor e maior valor citado; mediana: do ponto médio de cada faixa. Linhas com n<10 são só indicativas.' }));
-    })();
-    graf('g-nivel', L.nivelDe, L.contar(lista, L.nivelDe));
-    graf('g-tipo', L.tipoDe, L.contar(lista, L.tipoDe));
-    graf('g-modelo', L.modeloDe, L.contar(lista, L.modeloDe));
-    graf('g-abrang', L.abrangenciaDe, L.contar(lista, L.abrangenciaDe));
-    graf('g-remoto', L.remotoDe, L.contar(lista, L.remotoDe));
-    const locais = L.contar(lista, L.localDe);
-    barras($('g-local'), locais.slice(0, 15).map((d) => {
-      const leg = L.localLegenda(d.k), vs = lista.filter((v) => L.localDe(v) === d.k);
-      const rem = vs.filter((v) => L.remotoDe(v) === 'Remoto').length, nr = vs.filter((v) => L.remotoDe(v) === 'Não remoto').length;
-      const sal = vs.filter((v) => L.faixaSalarioDe(v) !== 'Não informado').length;
-      const tip = leg.nome + (leg.regiao && leg.regiao !== 'Brasil' ? ' · ' + leg.regiao : '') + '\n' + d.n + ' vagas (' + Math.round((100 * d.n) / Math.max(lista.length, 1)) + '% do filtro)\n' + rem + ' remotas · ' + nr + ' híbridas/presenciais · ' + (d.n - rem - nr) + ' sem modelo\n' + sal + ' com salário informado';
-      return { k: d.k, n: d.n, nome: leg.nome, tip: tip, rot: d.n + ' · ' + Math.round((100 * d.n) / Math.max(lista.length, 1)) + '%' };
-    }), { click: (k, tip) => abrirLista(L.localLegenda(k).nome, lista.filter((v) => L.localDe(v) === k), tip) });
-    if (locais.length > 15) { const m = $('g-local'); m.appendChild(el('div', { class: 'vl', style: 'padding:.2rem .3rem;text-align:left', text: '+ ' + (locais.length - 15) + ' outros locais (clique nas barras ou passe o mouse para ver detalhes)' })); }
-    const comEmp = lista.filter((v) => L.empresaDe(v)), semEmp = lista.length - comEmp.length;
-    barras($('g-emp'), L.contar(comEmp, L.empresaDe).slice(0, 10).map((d) => (L.ehIntermediaria(d.k) ? Object.assign({}, d, { nome: d.k + ' (intermediária)', tip: d.k + ': intermediária de recrutamento, a empresa final da vaga pode ser outra' }) : d)), { click: (k) => abrirLista(k, comEmp.filter((v) => L.empresaDe(v) === k)) });
-    if (semEmp) $('g-emp').appendChild(el('p', { class: 'mut', style: 'margin:.5rem .3rem 0', text: 'Fora do ranking: ' + semEmp + ' vagas sem empresa informada (importadas sem esse dado). "BairesDev (inferido)" conta junto com "BairesDev".' }));
-    tabela(lista);
-    if (typeof arruma === 'function') arruma();
+  // ---------- telas ----------
+  const T = {};
+  T.visao = () => {
+    const n = base.length, brL = base.filter((v) => regiao(v) === 'Brasil'), exL = base.filter((v) => regiao(v) === 'Exterior');
+    const tem = (l, k) => (l.length ? pct(l.filter((v) => v._c.has(k)).length, l.length) + '%' : '-');
+    const g = new Map(L.contarConceitos(base, COMP).map((x) => [x.grupo, x.itens]));
+    const lista = GRUPOS.filter((x) => g.has(x[0])).concat([...g.keys()].filter((k) => !GRUPOS.some((x) => x[0] === k)).map((k) => [k, k]));
+    const num = (b, t, k, tit, fn) => clica(botao('faixa-b', {}, [el('b', { text: b }), t]), k, tit, tit, fn);
+    return [cab('O que as vagas pedem', 'Clique em um item para ver as vagas que o citam. Citar um item não significa que ele seja obrigatório.'),
+      el('div', { class: 'card faixa' }, [el('div', {}, [el('b', { text: br(n) }), 'vagas analisadas']), num(pct(base.filter((v) => L.remotoDe(v) === 'Remoto').length, n) + '%', 'são remotas', 'k-rem', 'Vagas remotas', (v) => L.remotoDe(v) === 'Remoto'), num(pct(base.filter((v) => v._ia.has('usar')).length, n) + '%', 'citam IA para programar', 'k-ia', 'Vagas que citam IA para programar', (v) => v._ia.has('usar'))]),
+      !n ? vazio() : el('div', { class: 'g2' }, lista.map(([k, nome]) => {
+        const it = g.get(k), ab = E.abertos.has(k);
+        return el('section', { class: 'card' }, [el('div', { class: 'it cabeca' }, [el('h2', { text: nome }), el('span', { text: 'Total' }), el('span', { text: 'Brasil' }), el('span', { text: 'Exterior' })])].concat(
+          (ab ? it : it.slice(0, 5)).map((i) => clica(el('div', { class: 'it', title: vagasTxt(i.n) }, [el('span', { class: 'nm', text: i.nome }), el('span', { class: 'tr' }, el('i', { style: 'width:' + (100 * i.n) / n + '%;background:' + corGrupo(k) })), el('b', { text: i.pct + '%' }), el('span', { text: tem(brL, i.nome) }), el('span', { text: tem(exL, i.nome) })]), 'c-' + i.nome, 'Vagas que citam ' + i.nome, 'Cita: ' + i.nome, (v) => v._c.has(i.nome))),
+          it.length > 5 && botao('texto mostrar', { 'aria-expanded': ab, text: ab ? 'Mostrar menos' : 'Mostrar todos (' + it.length + ')', onclick: (ev) => { ab ? E.abertos.delete(k) : E.abertos.add(k); const i = [...C.querySelectorAll('.mostrar')].indexOf(ev.target); desenhaTela(); C.querySelectorAll('.mostrar')[i].focus(); } })));
+      }))];
+  };
+
+  const FORA = ['C#', '.NET', 'ASP.NET', 'ASP.NET Core', '.NET Core', 'SQL'];   // base do cargo: ficam só na tabela
+  T.exigido = () => {
+    const r = L.contarPesos(base), P = E.pes, grupo = (x) => GRUPO_TEC.get(x.nome) || L.GRUPO_OUTRAS;
+    const topo = cab('O que é exigido e o que é só desejável', 'Nas ' + vagasTxt(r.base) + ' com lista de requisitos.');
+    if (!r.linhas.length) return [topo, vazio()];
+    const vv = (x) => (v) => v.est && (v.tecs || []).includes(x.nome);
+    const dica = (x) => {
+      let t = x.sem ? br(x.sem) + ' delas não dizem se é exigido ou desejável.' : '';
+      const par = PAIS.has(x.nome) ? PAIS.get(x.nome) : [...PAIS].filter((p) => p[1].includes(x.nome)).map((p) => p[0]);
+      const f = par.map((k) => [k, L.sobreposicao(x.vagas, x.nome, k)]).filter((k) => k[1]).sort((a, b) => b[1] - a[1]).slice(0, 3);
+      if (PAIS.has(x.nome)) t += '\nSão as vagas que citam "' + x.nome + '" de forma genérica, sem dizer o produto ou a versão.';
+      if (f.length) t += '\nA mesma vaga pode citar também: ' + f.map((k) => k[0] + ' (' + k[1] + ')').join(', ') + '.';
+      return t.trim();
+    };
+    const top = r.linhas.filter((x) => !FORA.includes(x.nome)).slice(0, 10), p0 = (x) => Math.round(x) + '%';
+    const abre = (e, x) => clica(e, 'p-' + x.nome, 'Vagas que citam ' + (TEC[x.nome] || x.nome), 'Cita: ' + (TEC[x.nome] || x.nome) + ' (com requisitos)', vv(x), dica(x));
+    const cont = {}; r.linhas.forEach((x) => { cont[grupo(x)] = (cont[grupo(x)] || 0) + 1; });
+    if (!cont[P.grupo]) P.grupo = '';
+    const nomeG = (k) => (GRUPOS.find((x) => x[0] === k) || [k, k])[1];
+    const ou = (x) => (L.OU_TAGS.includes(x.nome) && x.e ? x.ou / x.e : -1);
+    let lin = r.linhas.filter((x) => !P.grupo || grupo(x) === P.grupo);
+    if (P.col !== 'e' || P.dir !== -1) lin = lin.slice().sort((a, b) => (P.col === 'nome' ? tecNome(a.nome).localeCompare(tecNome(b.nome), 'pt') : P.col === 'ou' ? ou(a) - ou(b) : a[P.col] - b[P.col]) * P.dir || b.e - a.e);
+    const cols = [['nome', 'Tecnologia'], ['n', 'Vagas que citam'], ['e', 'Exigido'], ['d', 'Desejável']].concat(P.mais ? [['m', 'Mencionado'], ['ts', 'Só no título'], ['ou', 'Com "ou"']] : []);
+    const cel = (x, k) => (k === 'nome' ? tecNome(x.nome) : k === 'n' ? br(x.n) : k === 'ts' ? (x.ts ? br(x.ts) : '') : k === 'ou' ? (ou(x) < 0 ? '' : Math.round(100 * ou(x)) + '% (' + x.ou + ')') : p0(x['p' + k]) + ' (' + br(x[k]) + ')');
+    const re = (fn, foco) => () => { fn(); desenhaTela(); const f = foco && C.querySelector(foco); if (f) f.focus(); };
+    return [topo,
+      card(null, [el('div', { class: 'tit' }, [el('h2', { text: 'Tecnologias mais exigidas' }), legenda([['Exigido', 'var(--ceu)'], ['Desejável', 'var(--laranja)']])])].concat(top.map((x) => abre(el('div', { class: 'bar' }, [el('span', { text: TEC[x.nome] || x.nome }), el('span', { class: 'tr' }, [el('i', { style: 'width:' + x.pe * 1.8 + '%;background:var(--ceu)' }), el('i', { style: 'width:' + x.pd * 1.8 + '%;background:var(--laranja)' })]), el('span', { class: 'vl' }, [p0(x.pe), el('small', { text: 'e ' + p0(x.pd) })])]), x)),
+        el('p', { class: 'nota', text: 'C#, .NET, ASP.NET e a citação genérica de SQL ficam só na tabela.' })), 'larga'),
+      card(null, [el('div', { class: 'tit' }, [el('h2', { text: 'Todas as tecnologias' }), botao('texto', { id: 'mais-col', 'aria-pressed': P.mais, text: P.mais ? 'Menos colunas' : 'Mais colunas', onclick: re(() => { P.mais = !P.mais; if (!P.mais && ['m', 'ts', 'ou'].includes(P.col)) { P.col = 'e'; P.dir = -1; } }, '#mais-col') })]),
+        el('div', { class: 'pilulas' }, [['', 'Todas']].concat(GRUPOS.map((x) => x[0]).concat(L.GRUPO_BASE, L.GRUPO_OUTRAS).filter((k) => cont[k]).map((k) => [k, nomeG(k)])).map(([k, t]) => botao('', { 'aria-pressed': P.grupo === k, 'data-g': k, onclick: re(() => { P.grupo = k; }, '[data-g="' + k + '"]') }, k ? el('span', { class: 'nome-cor', style: '--c:' + corGrupo(k), text: t }) : t))),
+        el('div', { class: 'rola' }, el('table', {}, [el('thead', {}, el('tr', {}, cols.map(([k, t]) => el('th', { scope: 'col', 'aria-sort': P.col === k ? (P.dir > 0 ? 'ascending' : 'descending') : 'none' }, botao('', { 'data-c': k, text: t + (P.col === k ? (P.dir > 0 ? ' ▲' : ' ▼') : ''), onclick: re(() => { if (P.col === k) P.dir = -P.dir; else { P.col = k; P.dir = k === 'nome' ? 1 : -1; } }, '[data-c="' + k + '"]') }))))),
+          el('tbody', {}, (P.todas ? lin : lin.slice(0, 25)).map((x) => abre(el('tr', { class: x.n < 10 ? 'pouco' : '' }, cols.map(([k]) => el('td', {}, k === 'nome' ? el('span', { class: 'nome-cor', style: '--c:' + corGrupo(grupo(x)), text: cel(x, k) }) : cel(x, k)))), x)))])),
+        lin.length > 25 && botao('texto mostrar', { id: 'mais-lin', text: P.todas ? 'Mostrar só as 25 primeiras' : 'Mostrar todas (' + lin.length + ')', onclick: re(() => { P.todas = !P.todas; }, '#mais-lin') }),
+        el('p', { class: 'nota', text: 'O número entre parênteses é a quantidade de vagas. Linhas apagadas têm menos de 10 vagas e servem só como indicação.' })], 'larga'),
+      card(null, el('details', {}, [el('summary', { text: 'Como ler esta tabela' }), el('ul', {}, [
+        br(r.base) + ' das ' + vagasTxt(r.total) + ' do filtro têm uma parte de requisitos ou diferenciais. As que são só texto corrido ficam de fora. O percentual é sobre essas ' + br(r.base) + ' vagas.',
+        'Para ordenar, clique no título de uma coluna. Clique de novo para inverter.',
+        '"Só no título": o nome do cargo traz a tecnologia, mas a descrição não a exige. Fica fora do "Exigido".',
+        '"Mencionado": aparece só nas responsabilidades ou na apresentação da vaga. É a leitura menos conferida.',
+        '"Com ou": parte das vagas que exigem a tecnologia com alternativa, como "Kafka ou RabbitMQ". É um mínimo, porque nem toda lista de alternativas é reconhecida.',
+        'Linhas do mesmo assunto, como SQL e SQL Server, são contadas em separado. Não some os números.',
+        'A separação entre exigido e desejável é automática. Em uma amostra de 30 vagas, acertou 99%.'].map((t) => el('li', { text: t })))]), 'larga')];
+  };
+
+  T.ia = () => {
+    const n = base.length, sub = 'Leitura por palavras-chave no texto das vagas. "Construir" é criar software que usa IA, como integrar um modelo ou um agente.';
+    const topo = cab('O que as vagas pedem sobre IA', sub); if (!n) return [topo, vazio()];
+    const m = (k) => (v) => v._ia.has(k), p = (l, f) => (l.length ? pct(l.filter(f).length, l.length) + '%' : '-');
+    const brL = base.filter((v) => regiao(v) === 'Brasil'), exL = base.filter((v) => regiao(v) === 'Exterior');
+    const num = (k, t, tit) => clica(botao('faixa-b', {}, [el('b', { text: p(base, m(k)) }), t]), 'ia-' + k, tit, 'IA: ' + tit.replace('Vagas que ', ''), m(k));
+    const cabeca = (t, c) => el('div', { class: 'it cabeca' + (c[0] === 'Total' ? '' : ' folga') }, [el('h2', { text: t })].concat(c.map((x) => el('span', { text: x }))));
+    const linha = (nome, chave, cr, larg, v3, titulo, fn) => clica(el('div', { class: 'it' + (/^ia[qmj]-/.test(chave) ? ' folga' : ''), title: vagasTxt(base.filter(fn).length) }, [el('span', { class: 'nm', text: nome }), el('span', { class: 'tr' }, el('i', { style: 'width:' + larg + '%;background:' + cr })), el('b', { text: v3[0] }), el('span', { text: v3[1] }), el('span', { text: v3[2] })]), chave, titulo, 'IA: ' + nome, fn);
+    const nomes = (titulo, lista, cr, nota) => {
+      const l = lista.map((k) => [k, base.filter(m(k)).length]).filter((x) => x[1]).sort((a, b) => b[1] - a[1]), max = l.length ? l[0][1] : 1;
+      return el('section', { class: 'card' }, [cabeca(titulo, ['Total', 'Brasil', 'Exterior'])].concat(l.map(([k, q]) => linha(k, 'ia-' + k, cr, (80 * q) / max, [p(base, m(k)), p(brL, m(k)), p(exL, m(k))], 'Vagas que citam ' + k, m(k))), el('p', { class: 'nota', text: l.length ? nota : 'Nenhuma citação neste filtro.' })));
+    };
+    // exigido ou desejável, só com as etiquetas de IA
+    const r = L.contarPesos(base), TAGS = ['GitHub Copilot', 'Claude Code', 'LLM', 'RAG', 'Cursor', 'MCP', 'Agentes de IA', 'Azure OpenAI', 'IA Generativa', 'Semantic Kernel'];
+    const pes = r.linhas.filter((x) => TAGS.includes(x.nome) && x.e + x.d > 0), mp = Math.max(1, ...pes.map((x) => x.e + x.d));
+    // perfis: onde o assunto aparece mais (só grupos com 30 vagas ou mais)
+    const perfis = [['Sênior', nivel], ['Pleno', nivel], ['Desenvolvimento', L.tipoDe], ['Liderança', L.tipoDe], ['Arquitetura', L.tipoDe], ['Remoto', L.modeloDe], ['Híbrido', L.modeloDe], ['Presencial', L.modeloDe]].map(([k, f]) => [k, f, base.filter((v) => f(v) === k)]).filter((x) => x[2].length >= 30);
+    // o que mais aparece junto: diferença, em pontos, entre as vagas que constroem com IA e as outras
+    const con = base.filter(m('construir')), out = base.filter((v) => !v._ia.has('construir')), junto = [];
+    if (con.length >= 30 && out.length >= 30) COMP.forEach((g) => g.itens.forEach((i) => { if (i.nome === 'IA / LLM') return; const a = pct(con.filter((v) => v._c.has(i.nome)).length, con.length), b = pct(out.filter((v) => v._c.has(i.nome)).length, out.length); if (a >= 15) junto.push([i.nome, a, b, g.grupo]); }));
+    junto.sort((a, b) => (b[1] - b[2]) - (a[1] - a[2]));
+    const meses = [...new Set(base.map(L.mesDe))].sort();
+    return [topo,
+      el('div', { class: 'card faixa' }, [num('cita', 'citam IA', 'Vagas que citam IA'), num('usar', 'citam IA para programar', 'Vagas que citam IA para programar'), num('construir', 'falam em construir com IA', 'Vagas que falam em construir com IA')]),
+      empilhada('u-', 'Para que a IA é citada', usoIA, 'IA', USOS),
+      el('div', { class: 'g2' }, [el('div', { class: 'pilha' }, [
+        nomes('Ferramentas para programar', ['GitHub Copilot', 'Claude', 'Cursor', 'Codex', 'ChatGPT', 'Gemini', 'Windsurf'], 'var(--ceu)', 'Uma vaga pode citar mais de uma. Claude inclui o Claude Code.'),
+        card(null, [el('div', { class: 'tit' }, [el('h2', { text: 'IA exigida ou desejável' }), legenda([['Exigido', 'var(--ceu)'], ['Desejável', 'var(--laranja)']])])].concat(pes.map((x) => clica(el('div', { class: 'bar' }, [el('span', { text: x.nome }), el('span', { class: 'tr' }, [el('i', { style: 'width:' + (97 * x.e) / mp + '%;background:var(--ceu)' }), el('i', { style: 'width:' + (97 * x.d) / mp + '%;background:var(--laranja)' })]), el('span', { class: 'vl' }, [br(x.e), el('small', { text: 'e ' + br(x.d) })])]), 'iap-' + x.nome, 'Vagas que citam ' + x.nome, 'Cita: ' + x.nome + ' (com requisitos)', (v) => v.est && (v.tecs || []).includes(x.nome))),
+          el('p', { class: 'nota', text: pes.length ? 'Quantidade de vagas, entre as ' + br(r.base) + ' com lista de requisitos.' : 'Nenhuma vaga do filtro separa IA em exigido e desejável.' }))),
+        el('section', { class: 'card' }, [cabeca('Citado junto com construir IA', ['Com IA', 'Outras', 'Diferença'])].concat(junto.slice(0, 8).filter((x) => x[1] > x[2]).map(([k, a, b, g]) => linha(k, 'iaj-' + k, corGrupo(g), a, [a + '%', b + '%', '+' + (a - b)], 'Vagas para construir com IA que citam ' + k, (v) => v._ia.has('construir') && v._c.has(k))), el('p', { class: 'nota', text: junto.length ? 'Compara as ' + vagasTxt(con.length) + ' que falam em construir com IA com as outras, em pontos percentuais. Parte da diferença vem de anúncios mais detalhados, que citam mais itens.' : 'O filtro tem poucas vagas para esta comparação.' })))]), el('div', { class: 'pilha' }, [
+        nomes('Termos de quem constrói com IA', ['Agentes de IA', 'LLM', 'RAG', 'OpenAI e Azure OpenAI', 'Prompts', 'MCP', 'Busca vetorial', 'Semantic Kernel', 'LangChain', 'Azure AI (Search, Foundry)', 'Machine learning'], 'var(--amar)', 'A conta é sobre todas as vagas do filtro. Alguns termos, como agentes e prompts, também aparecem em vagas que só usam IA para programar.'),
+        el('section', { class: 'card' }, [cabeca('Onde a IA aparece mais', ['Citam', 'Programar', 'Construir'])].concat(perfis.map(([k, f, l]) => linha(k, 'iaq-' + k, cor(k), pct(l.filter(m('cita')).length, l.length), [p(l, m('cita')), p(l, m('usar')), p(l, m('construir'))], 'Vagas que citam IA: ' + k, (v) => f(v) === k && v._ia.has('cita'))), el('p', { class: 'nota', text: perfis.length ? 'Percentual dentro de cada grupo. Grupos com menos de 30 vagas não aparecem.' : 'O filtro tem poucas vagas para comparar grupos.' }))),
+        el('section', { class: 'card' }, [cabeca('IA mês a mês', ['Citam', 'Programar', 'Construir'])].concat(meses.map((k) => { const l = base.filter((v) => L.mesDe(v) === k); return linha(mesNome(k), 'iam-' + k, 'var(--turq)', pct(l.filter(m('cita')).length, l.length), [p(l, m('cita')), p(l, m('usar')), p(l, m('construir'))], 'Vagas que citam IA, vistas em ' + mesNome(k).toLowerCase(), (v) => L.mesDe(v) === k && v._ia.has('cita')); }), el('p', { class: 'nota', text: 'Ainda são poucos meses para falar em tendência. Diferenças pequenas entre um mês e outro podem ser acaso.' })))])])];
+  };
+
+  T.perfil = () => [cab('Como são as vagas', null, 'Mercado / Perfil das vagas')].concat(!base.length ? vazio() : [
+    el('div', { class: 'g3' }, [rosca('n-', 'Nível', nivel, (k) => 'Nível: ' + k), rosca('t-', 'Tipo de cargo', L.tipoDe, (k) => 'Tipo de cargo: ' + k), rosca('f-', 'Plataforma', L.plataformaDe, (k) => 'Vagas do ' + k)]),
+    empilhada('m-', 'Modelo de trabalho no Brasil e no exterior', L.modeloDe, 'Modelo'), empilhada('x-', 'Nível no Brasil e no exterior', nivel, 'Nível')]);
+
+  T.regioes = () => {
+    const topo = cab('Onde estão as vagas', null, 'Mercado / Regiões e empresas'); if (!base.length) return [topo, vazio()];
+    const locais = L.contar(base, L.localDe), nome = (k) => (k === 'BR-?' ? 'Brasil sem estado informado' : L.localLegenda(k).nome.replace(/ \([A-Z]{2}\)/g, ''));
+    const emp = base.filter(L.empresaDe), semE = base.length - emp.length;
+    return [topo,
+      card(null, [el('div', { class: 'tit' }, [el('h2', { text: 'Locais com mais vagas' }), legenda(['Brasil', 'Exterior'])])].concat(barras((E.locais ? locais : locais.slice(0, 8)).map((d) => {
+        const vs = base.filter((v) => L.localDe(v) === d.k), c = (f) => vs.filter(f).length;
+        return { k: 'l-' + d.k, nome: nome(d.k), n: d.n, p: pct(d.n, base.length), cor: cor(regiao(vs[0])), titulo: 'Vagas: ' + nome(d.k), rotulo: 'Local: ' + nome(d.k), fn: (v) => L.localDe(v) === d.k,
+          dica: c((v) => L.remotoDe(v) === 'Remoto') + ' remotas, ' + c((v) => L.remotoDe(v) === 'Não remoto') + ' híbridas ou presenciais, ' + c((v) => L.remotoDe(v) === NAO) + ' sem modelo informado. ' + c((v) => L.faixaSalarioDe(v) !== NAO) + ' com salário.' };
+      })), locais.length > 8 && botao('texto mostrar', { id: 'mais-loc', text: E.locais ? 'Mostrar só os 8 primeiros' : 'Mostrar todos (' + locais.length + ')', onclick: () => { E.locais = !E.locais; desenhaTela(); $('mais-loc').focus(); } })), 'larga'),
+      el('div', { class: 'g2' }, [rosca('r-', 'Brasil e exterior', regiao, (k) => 'Vagas: ' + k),
+        card(null, [el('div', { class: 'tit' }, [el('h2', { text: 'Empresas que mais publicam' }), legenda([['Direta', 'var(--indigo)'], ['Intermediária', 'var(--laranja)']])])].concat(barras(L.contar(emp, L.empresaDe).slice(0, 10).map((d) => ({ k: 'e-' + d.k, nome: d.k + (L.ehIntermediaria(d.k) ? ' (intermediária)' : ''), n: d.n, cor: L.ehIntermediaria(d.k) ? 'var(--laranja)' : 'var(--indigo)', titulo: 'Vagas de ' + d.k, rotulo: 'Empresa: ' + d.k, fn: (v) => L.empresaDe(v) === d.k })))).concat(
+          el('p', { class: 'nota', text: 'Intermediária: a empresa final da vaga pode ser outra.' + (semE ? ' ' + vagasTxt(semE) + ' sem empresa informada ' + (semE === 1 ? 'fica' : 'ficam') + ' fora desta lista.' : '') })))])];
+  };
+
+  const MOEDA = { USD: ['Dólar americano', 'US$ '], GBP: ['Libra', '£ '], EUR: ['Euro', '€ '], CAD: ['Dólar canadense', 'C$ '], BRL: ['Real', 'R$ '] };
+  const PER = { anual: 'por ano', mensal: 'por mês', hora: 'por hora' };
+  T.salarios = () => {
+    const l = L.salarioPorMoeda(base), n = l.reduce((a, r) => a + r.n, 0), nomeM = (m) => (MOEDA[m] || [((s) => s.charAt(0).toUpperCase() + s.slice(1))(L.MOEDAS_NOME[m] || m)])[0], per = (r) => PER[r.periodo] || r.periodo;
+    const topo = cab('Quanto as vagas dizem pagar', (n ? 'Só ' + br(n) + ' das ' + vagasTxt(base.length) + ' informam salário.' : 'Nenhuma vaga do filtro informa salário.') + ' Os valores não são convertidos entre moedas.', 'Mercado / Salários');
+    if (!n) return [topo, vazio()];
+    const val = (x, r) => ((MOEDA[r.moeda] || [0, r.moeda + ' '])[1]) + (r.periodo === 'anual' ? (x / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' mil' : x.toLocaleString('pt-BR', { maximumFractionDigits: 2 }));
+    const abre = (e, r) => clica(e, 's-' + r.moeda + r.periodo, 'Salário em ' + nomeM(r.moeda).toLowerCase() + ', ' + per(r), 'Salário: ' + nomeM(r.moeda) + ' ' + per(r), (v) => (v.salario_min != null || v.salario_max != null) && String(v.salario_moeda || '?').toUpperCase() === r.moeda && (L.sem(v.salario_periodo) || '?') === r.periodo);
+    const cards = l.filter((r) => r.periodo === 'anual' && r.moeda !== 'BRL' && r.n >= 10).slice(0, 4), real = l.find((r) => r.moeda === 'BRL' && r.periodo === 'mensal'), resto = l.filter((r) => !cards.includes(r));
+    const num = (x) => x.toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+    return [topo, cards.length > 0 && el('div', { class: 'g4' }, cards.map((r) => abre(card(nomeM(r.moeda), [el('p', { text: per(r) }), el('b', { class: 'num', text: val(r.mediana, r) }), el('p', { text: 'mediana de ' + vagasTxt(r.n) }), el('div', { class: 'fx' }, [el('i', { style: 'left:' + (100 * r.min) / r.max + '%;background:' + cor(r.moeda) }), el('u', { style: 'left:' + (100 * r.mediana) / r.max + '%' })]), el('div', { class: 'pontas' }, [el('span', { text: 'mínimo\n' + val(r.min, r) }), el('span', { text: 'máximo\n' + val(r.max, r) })])], 'sal'), r))),
+      real && abre(card('Brasil', [el('b', { class: 'num', text: val(real.mediana, real) + ' por mês' }), el('p', { text: 'Mediana de ' + vagasTxt(real.n) + '.' + (real.n < 30 ? ' É pouco para uma média confiável.' : '') })], 'sal larga'), real),
+      resto.length > 0 && card(cards.length ? 'Outros períodos' : 'Por moeda e período', [el('div', { class: 'rola' }, el('table', {}, [el('thead', {}, el('tr', {}, ['Moeda e período', 'Vagas', 'Mínimo', 'Mediana', 'Máximo'].map((t) => el('th', { scope: 'col', text: t })))), el('tbody', {}, resto.map((r) => { const tr = el('tr', { class: r.n < 10 ? 'pouco' : '' }, [nomeM(r.moeda) + ' ' + per(r), br(r.n), num(r.min), num(r.mediana), num(r.max)].map((t) => el('td', { text: t }))); return r === real ? tr : abre(tr, r); }))])),
+        el('p', { class: 'nota', text: 'Linhas apagadas têm menos de 10 vagas e servem só como indicação. A mediana usa o meio de cada faixa informada.' })], 'larga')];
+  };
+
+  T.tendencias = () => [cab('Quando as vagas apareceram')].concat(!base.length ? vazio() : el('div', { class: 'g2' }, [
+    card('Vagas por mês', [colunas('d-', L.contar(base, L.mesDe).sort((a, b) => (a.k < b.k ? -1 : 1)).map((d) => ({ nome: mesNome(d.k), n: d.n, titulo: 'Vagas vistas em ' + mesNome(d.k).toLowerCase(), fn: (v) => L.mesDe(v) === d.k }))), el('p', { class: 'nota', text: 'A coleta começou em 14/11. O número também depende de quantas buscas foram feitas.' })]),
+    card('Idade das vagas', [colunas('i-', L.IDADES.map((k) => ({ nome: k, n: base.filter((v) => v._idade.faixa === k).length, cor: cor(k), titulo: 'Idade: ' + k.toLowerCase(), fn: (v) => v._idade.faixa === k }))), el('p', { class: 'nota', text: 'De 150 vagas reabertas em 25/12, já estavam fechadas 22% até 14 dias, 48% de 15 a 30 e 68% acima de 30.' })])]));
+
+  // ---------- vagas ----------
+  const ORDENS = [['recente', 'Mais recentes'], ['idade', 'Idade da vaga'], ['titulo', 'Título'], ['empresa', 'Empresa'], ['local', 'Local'], ['salario', 'Salário em reais'], ['nivel', 'Nível'], ['modelo', 'Modelo'], ['tipo', 'Tipo de cargo'], ['plataforma', 'Plataforma'], ['nota', 'Nota da descrição']];
+  const VAL = { recente: (v) => v.data_vista, idade: (v) => v._idade.d, titulo: (v) => L.sem(v.titulo), empresa: (v) => L.sem(L.empresaDe(v)) || null, local: (v) => L.sem(regiao(v) + local(v)), salario: L.salarioMensalBRL, nivel, modelo: L.modeloDe, tipo: L.tipoDe, plataforma: L.plataformaDe, nota: (v) => v.q };
+  const NATURAL = { recente: -1, salario: -1 };
+  function ordenar(l) {
+    const f = VAL[E.ordem], d = (NATURAL[E.ordem] || 1) * E.dir;
+    return l.map((v) => [f(v), v]).sort((a, b) => { if (a[0] == null || b[0] == null) return (a[0] == null) - (b[0] == null); return (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0) * d || b[1].id - a[1].id; }).map((x) => x[1]);
+  }
+  const local = (v) => { const k = L.localDe(v); return v.cidade && regiao(v) === 'Brasil' ? v.cidade : k === 'BR-?' ? 'Brasil' : L.localLegenda(k).nome.replace(/ \([A-Z]{2}\)/g, ''); };
+  const haDias = (v) => { const i = v._idade; return i.d == null ? 'sem data' : i.d === 0 && i.tipo === 'dia' ? 'hoje' : 'há ' + (i.tipo === 'min' ? 'pelo menos ' : i.tipo === 'aprox' ? 'cerca de ' : '') + i.d + (i.d === 1 ? ' dia' : ' dias'); };
+  const tecsDe = (v) => (v.tecs || []).filter((t) => t !== '.NET').sort((a, b) => ((v.pw || {})[b] === 'e') - ((v.pw || {})[a] === 'e') || FREQ.get(b) - FREQ.get(a)).slice(0, 4).map((t) => TEC[t] || t);
+  const linkDe = (v) => { const u = v.link || (v.linkedin_id ? 'https://www.linkedin.com/jobs/view/' + v.linkedin_id + '/' : ''); return /^https?:\/\//.test(u) ? u : ''; };
+  const cartaoVaga = (v, cls, abrir) => botao('vaga ' + cls + (E.vaga === v ? ' sel' : ''), { 'data-v': v.id, onclick: abrir }, [el('div', { class: 't' }, [el('h3', { text: v.titulo }), el('span', { text: haDias(v) })]),
+    el('p', {}, [[L.empresaDe(v) || 'Empresa não informada', local(v), L.modeloDe(v) !== NAO && L.modeloDe(v), nivel(v) !== NAO && nivel(v)].filter(Boolean).join(', '), L.fechadaDe(v) && el('span', { class: 'fechada', text: ' · Fechada' }), LOCAL && v.status !== 'triada' && ' · ' + situacao(v)]), cls === 'card' && el('div', { class: 'tags' }, tecsDe(v).map((t) => el('span', { text: t })))]);
+  const LARGA = matchMedia('(min-width:1200px)');
+  T.vagas = () => {
+    const l = ordenar(citadas()); let t;
+    if (LARGA.matches && !E.vaga && !E.fechouVaga) E.vaga = l[0] || null;
+    const busca = el('input', { id: 'busca', type: 'search', placeholder: 'Cargo, empresa ou descrição', 'aria-label': 'Buscar vagas', value: F.q, oninput: () => { clearTimeout(t); t = setTimeout(() => { if (F.q === busca.value) return; F.q = busca.value; const p = busca.selectionStart; mudou(); const b = $('busca'); if (b) { b.focus(); b.setSelectionRange(p, p); } }, 250); } });
+    const ord = el('select', { 'aria-label': 'Ordenar por', id: 'ordem', oninput: () => { E.ordem = ord.value; E.dir = 1; E.mostra = 30; desenhaTela(); $('ordem').focus(); } }, ORDENS.map((o) => el('option', { value: o[0], text: 'Ordenar por: ' + o[1] }))); ord.value = E.ordem;
+    return [el('h1', { text: 'Encontrar uma vaga' }), el('div', { class: 'busca' }, [busca, ord, botao('botao', { id: 'inverte', text: 'Inverter ordem', 'aria-pressed': E.dir < 0, onclick: () => { E.dir = -E.dir; desenhaTela(); $('inverte').focus(); } }), botao('botao', { text: 'Exportar CSV', onclick: () => exportar(l) })]),
+      !l.length ? vazio() : el('div', {}, l.slice(0, E.mostra).map((v) => cartaoVaga(v, 'card', () => { E.vaga = v; E.fechouVaga = false; marcaVaga(); desenhaPainel(true); }))),
+      l.length > E.mostra && botao('botao', { text: 'Mostrar mais (' + br(l.length - E.mostra) + ')', onclick: () => { const i = E.mostra; E.mostra += 30; desenhaTela(); C.querySelectorAll('.vaga')[i].focus(); } })];
+  };
+  const marcaVaga = () => C.querySelectorAll('.vaga').forEach((e) => e.classList.toggle('sel', !!E.vaga && +e.dataset.v === E.vaga.id));
+  function exportar(l) {
+    const a = el('a', { href: URL.createObjectURL(new Blob(['\ufeff' + L.csv(l, !LOCAL)], { type: 'text/csv;charset=utf-8' })), download: 'vagas-filtradas.csv' });
+    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   }
 
-  const COLS = [['data_vista', 'Data'], ['idade', 'Idade'], ['plataforma', 'Plataforma'], ['titulo', 'Título'], ['empresa', 'Empresa'], ['local', 'Local'], ['salario', 'Salário'], ['nivel', 'Nível'], ['modelo', 'Modelo'], ['tipo_cargo', 'Tipo'], ['q', 'Nota'], ['status', 'Status']].filter((c) => !(PUBLICO && c[0] === 'status'));
-  // Celular e tablet (<1200 px): cada vaga vira um cartão, então mostra 50 de cada vez e um botão "mostrar mais".
-  const MM_ESTREITA = window.matchMedia ? window.matchMedia('(max-width:1199.98px)') : null;
-  let listaMax = 50, listaChave = -1;
-  function tabela(lista) {
-    $('total').textContent = '(' + lista.length + ')';
-    const estreito = !!(MM_ESTREITA && MM_ESTREITA.matches);
-    if (listaChave !== lista.length) { listaMax = 50; listaChave = lista.length; }   // filtro mudou: volta para 50
-    const limite = estreito ? Math.min(listaMax, 500) : 500;
-    const th = $('tabela').tHead; limpa(th);
-    const tr = el('tr'); th.appendChild(tr);
-    COLS.forEach((c) => {
-      const seta = ordem.col === c[0] ? (ordem.dir > 0 ? ' ▲' : ' ▼') : '';
-      tr.appendChild(el('th', { text: c[1] + seta, onclick: () => { ordem = { col: c[0], dir: ordem.col === c[0] ? -ordem.dir : 1 }; desenha(); } }));
-    });
-    $('ordena-col').value = ordem.col; $('ordena-dir').textContent = ordem.dir > 0 ? '▲ crescente' : '▼ decrescente';
-    const val = (v) => (ordem.col === 'plataforma' ? L.plataformaDe(v) : ordem.col === 'salario' ? (L.salarioMensalBRL(v) == null ? -1 : L.salarioMensalBRL(v)) : ordem.col === 'local' ? L.sem(L.abrangenciaDe(v) + L.localDe(v)) : ordem.col === 'nivel' ? L.nivelDe(v) : ordem.col === 'modelo' ? L.modeloDe(v) : ordem.col === 'tipo_cargo' ? L.tipoDe(v) : L.sem(v[ordem.col]));
-    const ord = lista.slice().sort((a, b) => {
-      if (ordem.col === 'idade') {            // sem data ("—") sempre no fim, em qualquer direção
-        const x = a._idade.d, y = b._idade.d;
-        if (x == null || y == null) return x == null && y == null ? 0 : x == null ? 1 : -1;
-        return (x - y) * ordem.dir;
-      }
-      return (val(a) < val(b) ? -1 : val(a) > val(b) ? 1 : 0) * ordem.dir;
-    });
-    const tb = $('tabela').tBodies[0]; limpa(tb);
-    ord.slice(0, limite).forEach((v) => {
-      const r = el('tr', { onclick: () => detalhe(v) }, [
-        cel('Data', el('td', { class: 'nw', text: v.data_vista || '' })),
-        cel('Idade (dias)', el('td', {}, [idadeTag(v)])),
-        cel('Plataforma', el('td', { text: L.plataformaDe(v) })),
-        cel('Título', tituloCel(v)),
-        cel('Empresa', el('td', { text: v.empresa || '' })),
-        cel('Local', el('td', { text: L.abrangenciaDe(v) === 'Internacional' ? 'INT · ' + L.localLegenda(L.localDe(v)).nome : L.abrangenciaDe(v) === 'Nacional' ? 'BR · ' + L.localLegenda(L.localDe(v)).nome : '?' })),
-        cel('Salário', el('td', { text: L.salarioTxt(v) })),
-        cel('Nível', el('td', { text: L.nivelDe(v) })), cel('Modelo', el('td', { text: L.modeloDe(v) })), cel('Tipo', el('td', { text: L.tipoDe(v) })),
-        cel('Nota', el('td', { text: v.q || '—' }))
-      ].concat(statusCel(v)));
-      tb.appendChild(r);
-    });
-    const mais = $('tabela-mais'); limpa(mais);
-    const total = Math.min(ord.length, 500);
-    if (estreito && limite < total) {
-      mais.appendChild(el('button', { type: 'button', text: 'mostrar mais 50 (mostrando ' + limite + ' de ' + total + ')', onclick: () => { listaMax += 50; desenha(); } }));
-    }
-  }
+  T.sobre = () => {
+    const c = (f) => base.filter(f).length, dias = base.map((v) => L.diasAbertas(v, REF)).filter((d) => d != null), t = base.length, mes = REF.slice(0, 7);
+    const linhas = [[br(t), 'vagas no filtro atual, de ' + br(VAGAS.length) + ' no painel'], [br(c((v) => L.mesDe(v) === mes)), 'vistas em ' + mesNome(mes).toLowerCase()], [br(c((v) => L.faixaSalarioDe(v) !== NAO)), 'com salário informado'],
+      [br(c((v) => v._idade.faixa === L.IDADES[0] && !L.fechadaDe(v))), 'com até 14 dias e sem aviso de fechada'], [br(dias.length), 'com data de publicação']].concat(dias.length >= 10 ? [[Math.round(L.mediana(dias)) + ' dias', 'é a mediana de tempo no ar, entre as que têm data de publicação']] : [],
+      [[['A', 'B', 'C'].map((q) => q + ' ' + br(c((v) => L.qualidadeDe(v) === q))).join(', '), 'na nota da descrição'], [br(window.VAGAS.length - VAGAS.length), 'repetidas em outra plataforma, fora de todas as contas']], LOCAL ? L.ETAPAS.map((e) => [br(VAGAS.filter((v) => v.status === e[0]).length), 'com a situação ' + e[1].toLowerCase() + ', em todo o banco']) : []);
+    return [cab('Sobre os dados', 'Dados atualizados em ' + window.GERADO_EM + '.'),
+      card('Números de controle', el('div', { class: 'rola' }, el('table', {}, el('tbody', {}, linhas.map((x) => el('tr', {}, [el('td', { style: 'text-align:left', text: x[1] }), el('td', {}, el('b', { text: x[0] }))]))))), 'larga'),
+      card('O que é bom saber', el('ul', { class: 'sub', style: 'padding-left:20px' }, ['O painel só tem vagas .NET, escolhidas pelo título.', 'O texto de cada vaga é lido por palavras-chave. Citar um item não significa que ele seja obrigatório.', 'Poucas vagas informam salário, e em moedas diferentes.',
+        'A idade é exata quando a vaga tem data de publicação. "Cerca de" é aproximada e "pelo menos" é o mínimo conhecido.', '"Fechada" é o que a página mostrava na última leitura. Sem esse aviso, a vaga ainda pode ter fechado depois.',
+        'Nota da descrição: A tem requisitos, peso e data. B tem requisitos, mas falta peso ou data. C não tem parte de requisitos ou não cita tecnologia.', '"IA para programar" conta as vagas que citam ferramentas como Copilot, Cursor e Claude Code. O item "IA / LLM" é mais amplo e conta qualquer citação de IA.'].map((x) => el('li', { style: 'margin-bottom:8px', text: x }))), 'larga')];
+  };
 
-  // Janela com todas as vagas de um item clicado (conceito, mês, empresa...). Clicar numa vaga abre o detalhe.
-  const statusCel = (v) => (PUBLICO ? [] : [cel('Status', el('td', {}, [el('span', { class: 'st st-' + v.status, text: v.status })]))]);
-  function abrirLista(titulo, vagas, dica) {
-    $('lista-dica').hidden = !dica; $('lista-dica').textContent = dica || '';   // só aparece no toque (style.css): no mouse já existe a dica da barra
-    $('lista-titulo').textContent = titulo;
-    $('lista-total').textContent = '(' + vagas.length + ' vagas)';
-    const th = $('lista-tab').tHead; limpa(th);
-    const tr = el('tr'); th.appendChild(tr);
-    ['Data', 'Idade', 'Título', 'Empresa', 'Nível', 'Modelo'].concat(PUBLICO ? [] : ['Status']).forEach((c) => tr.appendChild(el('th', { text: c })));
-    const tb = $('lista-tab').tBodies[0]; limpa(tb);
-    vagas.slice().sort((a, b) => ((b.data_vista || '') < (a.data_vista || '') ? -1 : 1)).forEach((v) => {
-      tb.appendChild(el('tr', { onclick: () => detalhe(v) }, [
-        cel('Data', el('td', { text: v.data_vista || '' })), cel('Idade (dias)', el('td', {}, [idadeTag(v)])), cel('Título', tituloCel(v)),
-        cel('Empresa', el('td', { text: v.empresa || '' })), cel('Nível', el('td', { text: L.nivelDe(v) })), cel('Modelo', el('td', { text: L.modeloDe(v) }))
-      ].concat(statusCel(v))));
-    });
-    $('lista').hidden = false;
-    $('lista-corpo').scrollTop = 0;
-  }
-  $('lista-fechar').addEventListener('click', () => { $('lista').hidden = true; });
-  $('lista').addEventListener('click', (e) => { if (e.target === $('lista')) $('lista').hidden = true; });
-
+  // ---------- painel da direita ----------
   function detalhe(v) {
-    const c = $('detalhe-corpo'); limpa(c);
-    c.appendChild(el('h2', { text: v.titulo }));
-    c.appendChild(el('p', { text: [v.empresa, v.cidade, L.abrangenciaDe(v) === 'Internacional' ? v.pais : v.estado, L.abrangenciaDe(v), L.modeloDe(v), L.nivelDe(v), L.tipoDe(v), v.status, v.data_vista].filter(Boolean).join(' · ') }));
-    const url = linkDe(v);
-    if (url) c.appendChild(el('p', {}, [el('a', { href: url, target: '_blank', rel: 'noopener noreferrer', text: 'Abrir no ' + L.plataformaDe(v) })]));
-    c.appendChild(el('p', {}, ['Idade: ', idadeTag(v), ' ' + idadeDica(v) + '. Vista pela última vez em ' + dBR(v.uv || v.data_vista) + '.']));
-    if (v.ca) c.appendChild(el('p', { text: 'Candidatura: ' + candDica(v) + '.' }));
-    if (L.salarioTxt(v)) c.appendChild(el('p', { text: 'Salário: ' + L.salarioTxt(v) }));
-    const outras = VAGAS_TODAS.filter((d) => d.duplicata_de === v.id).map(L.plataformaDe);
-    if (outras.length) c.appendChild(el('p', { text: 'Também publicada em: ' + outras.join(', ') }));
-    if (v.motivo) c.appendChild(el('p', { text: 'Motivo: ' + v.motivo }));
-    if (v.obs) c.appendChild(el('p', { text: '⚑ ' + v.obs }));
-    const cit = [...(v._c || [])];
-    if (cit.length) c.appendChild(el('div', { class: 'tags' }, cit.map((n) => el('span', { text: n }))));
-    c.appendChild(el('h2', { text: 'Descrição' }));
-    c.appendChild(el('pre', { text: v.descricao || '(sem descrição)' }));
-    $('detalhe').hidden = false;
-    $('detalhe').scrollTop = 0;
+    const fech = L.fechadaDe(v), i = v._idade, outras = window.VAGAS.filter((d) => d.duplicata_de === v.id).map(L.plataformaDe), sal = L.salarioTxt(v);
+    const cand = !v.ca ? 'Sem aviso de fechada' : (v.ca === 'aberta' ? 'Aberta' : v.ca === 'nao_aceita_agora' ? 'Não aceitava candidaturas' : 'Fechada') + ' em ' + dBR(v.cd);
+    const pares = [['Nível', nivel(v)], ['Modelo', L.modeloDe(v)], ['Tipo de cargo', L.tipoDe(v)], ['Plataforma', L.plataformaDe(v) + (outras.length ? ' e ' + outras.join(', ') : '')], ['Salário', sal || NAO], [i.tipo === 'min' ? 'No ar' : 'Publicada', haDias(v)], ['Vista por último', dBR(v.uv || v.data_vista)], ['Candidatura', el('span', { class: fech ? 'fechada' : '', text: cand })], ['Nota da descrição', v.q || 'Sem nota']].concat(LOCAL ? [['Situação', situacao(v)]] : []);
+    const nota = (t, x) => LOCAL && x && String(x).trim() && [el('h3', { text: t }), el('p', { class: 'anotacao', text: x })];
+    const cit = [...v._c], u = linkDe(v);
+    return [el('dl', {}, pares.flatMap(([a, b]) => [el('dt', { text: a }), el('dd', {}, b)])), u && el('a', { class: 'botao forte', href: u, target: '_blank', rel: 'noopener noreferrer', text: 'Ver vaga original' }), ...(nota('Motivo', v.motivo) || []), ...(nota('Observação', v.obs) || []),
+      cit.length > 0 && el('h3', { text: 'O que ela cita' }), cit.length > 0 && el('div', { class: 'tags' }, cit.map((t) => el('span', { text: t }))), el('h3', { text: 'Descrição da vaga' }), el('div', { class: 'desc', text: v.descricao || 'Sem descrição.' })].filter(Boolean);
   }
+  let rolagem = 0;
+  function desenhaPainel(foco) {
+    const P = $('painel'), p = E.painel, v = E.vaga, aberto = !!(v || p);
+    P.hidden = !aberto; document.body.classList.toggle('com-painel', aberto);
+    if (!aberto) return;
+    $('painel-voltar').hidden = !(v && p); $('painel-pe').replaceChildren();
+    if (v) {
+      $('painel-titulo').textContent = v.titulo; $('painel-sub').textContent = [L.empresaDe(v) || 'Empresa não informada', local(v)].join(', ');
+      $('painel-corpo').replaceChildren(...detalhe(v)); $('painel-corpo').scrollTop = 0;
+    } else {
+      const l = base.filter(p.fn).sort((a, b) => (b.data_vista || '').localeCompare(a.data_vista || '') || b.id - a.id);
+      $('painel-titulo').textContent = p.titulo; $('painel-sub').textContent = vagasTxt(l.length);
+      $('painel-corpo').replaceChildren(...[p.dica && el('p', { class: 'dica', text: p.dica })].filter(Boolean), ...l.slice(0, E.listaMostra).map((x) => cartaoVaga(x, '', () => { rolagem = $('painel-corpo').scrollTop; E.vaga = x; desenhaPainel(true); })),
+        ...(l.length > E.listaMostra ? [botao('texto mostrar', { text: 'Mostrar mais (' + br(l.length - E.listaMostra) + ')', onclick: () => { const i = E.listaMostra, y = $('painel-corpo').scrollTop; E.listaMostra += 30; desenhaPainel(); $('painel-corpo').scrollTop = y; $('painel-corpo').querySelectorAll('.vaga')[i].focus({ preventScroll: true }); } })] : []));
+      $('painel-corpo').scrollTop = 0;
+      $('painel-pe').append(botao('botao forte', { text: 'Ver todas em Vagas', onclick: () => { E.cita = { rotulo: p.rotulo, fn: p.fn }; E.fechouVaga = false; ir('vagas'); } }));
+    }
+    if (foco) $(v && p ? 'painel-voltar' : 'painel-fechar').focus({ preventScroll: true });
+  }
+  function fecharPainel() {
+    const k = E.sel, v = E.vaga, lista = E.painel; E.painel = null; E.vaga = null; E.sel = ''; if (E.rota === 'vagas') E.fechouVaga = true;
+    marca(); marcaVaga(); desenhaPainel();
+    const alvo = lista ? [...C.querySelectorAll('[data-k]')].find((e) => e.dataset.k === k) : v && C.querySelector('[data-v="' + v.id + '"]'); if (alvo) alvo.focus({ preventScroll: true });
+  }
+  $('painel-fechar').append(icone('x')); $('painel-voltar').append(icone('volta'));
+  $('painel-fechar').onclick = fecharPainel;
+  $('painel-voltar').onclick = () => { E.vaga = null; desenhaPainel(true); $('painel-corpo').scrollTop = rolagem; };
 
-  // Distribui os cartões de gráfico em colunas: cada um vai para a coluna mais baixa (sem buracos sob os cartões curtos).
-  const GRADE = $('grade'), CARDS = GRADE ? [].slice.call(GRADE.children) : [];
-  function arruma() {
-    if (!GRADE || !GRADE.clientWidth || !window.getComputedStyle) return;
-    const rem = parseFloat(window.getComputedStyle(document.documentElement).fontSize) || 16;
-    const n = Math.max(1, Math.min(5, Math.floor(GRADE.clientWidth / (22 * rem))));
-    limpa(GRADE);
-    GRADE.style.gridTemplateColumns = 'repeat(' + n + ',minmax(0,1fr))';
-    const cols = [];
-    for (let i = 0; i < n; i++) { const c = el('div', { class: 'col' }); GRADE.appendChild(c); cols.push(c); }
-    // 1ª passada: põe todos na ordem original só para medir a altura de cada cartão (a largura das colunas é igual)
-    CARDS.forEach((cd, i) => cols[i % n].appendChild(cd));
-    const alt = CARDS.map((cd) => cd.offsetHeight);
-    const gap = parseFloat(window.getComputedStyle(cols[0]).rowGap) || 16;
-    // 2ª passada: do mais alto para o mais baixo, cada um vai para a coluna mais baixa (equilibra o fim das colunas)
-    const soma = cols.map(() => 0), destino = [];
-    CARDS.map((cd, i) => i).sort((x, y) => alt[y] - alt[x] || x - y).forEach((i) => {
-      let m = 0; soma.forEach((h, k) => { if (h < soma[m]) m = k; });
-      soma[m] += alt[i] + gap; destino[i] = m;
-    });
-    CARDS.forEach((cd, i) => cols[destino[i]].appendChild(cd));      // dentro de cada coluna, na ordem original
+  // ---------- menu e rotas ----------
+  const ROTAS = { visao: 'Visão geral', exigido: 'Exigido ou desejável', ia: 'Inteligência artificial', perfil: 'Perfil das vagas', regioes: 'Regiões e empresas', salarios: 'Salários', tendencias: 'Tendências', vagas: 'Vagas', sobre: 'Sobre os dados' };
+  const item = (r, cls) => el('a', { class: 'm ' + (cls || ''), href: '#' + r, 'data-r': r, title: ROTAS[r] }, [icone(r), el('span', { text: ROTAS[r] })]);
+  const filhos = el('div', { class: 'filhos' }, ['perfil', 'regioes', 'salarios'].map((r) => item(r, 'filho')));
+  const grupo = botao('m grupo', { 'aria-expanded': true, onclick: () => { filhos.hidden = !filhos.hidden; grupo.setAttribute('aria-expanded', !filhos.hidden); } }, [icone('mercado'), el('span', { text: 'Mercado' }), icone('seta', 'seta')]);
+  $('menu-itens').append(item('visao'), item('exigido'), item('ia'), grupo, filhos, item('tendencias'), item('vagas'));
+  const bRec = $('recolher'); bRec.append(icone('recolher'));
+  bRec.onclick = () => { const s = !document.body.classList.contains('recolhido'); recolher(s); memoria.gravar('menu', s ? 'recolhido' : 'aberto'); };
+  if (window.__demo) $('menu-pe').append(el('p', { class: 'demo', text: 'Dados de exemplo' }));
+  $('menu-pe').append(item('sobre'));
+  function recolher(s) { document.body.classList.toggle('recolhido', s); bRec.title = s ? 'Abrir menu' : 'Recolher menu'; bRec.setAttribute('aria-label', bRec.title); bRec.setAttribute('aria-expanded', !s); }
+  // Sem escolha guardada: aberto em tela larga, recolhido em janela estreita. A escolha da pessoa vale em qualquer largura.
+  const ESTREITA = matchMedia('(max-width:1100px)'), inicial = () => { const m = memoria.ler('menu'); recolher(m ? m === 'recolhido' : ESTREITA.matches); };
+  inicial(); ESTREITA.addEventListener('change', inicial);
+  $('abre-menu').append(icone('menu'));
+  const menuCel = (s) => { document.body.classList.toggle('menu-aberto', s); $('fundo-menu').hidden = !s; $('abre-menu').setAttribute('aria-expanded', s); };
+  $('abre-menu').onclick = () => { menuCel(true); $('menu').querySelector('a').focus(); }; $('fundo-menu').onclick = () => menuCel(false);
+  const ir = (r) => { if (location.hash === '#' + r) rota(); else location.hash = r; };
+  function rota() {
+    const h = location.hash.slice(1); if (h === 'conteudo') return;
+    const r = T[h] ? h : 'visao', antes = E.rota;
+    E.rota = r; E.painel = null; E.vaga = null; E.sel = ''; E.mostra = 30; E.fechouVaga = false; if (antes === 'vagas' && r !== 'vagas') E.cita = null;
+    document.querySelectorAll('#menu a').forEach((a) => (a.dataset.r === r ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
+    if (filhos.querySelector('[aria-current]') && filhos.hidden) grupo.click();
+    document.body.classList.toggle('tela-vagas', r === 'vagas'); document.title = (r === 'visao' ? '' : ROTAS[r] + ' · ') + 'Mercado .NET';
+    menuCel(false); desenha(); scrollTo(0, 0); if (antes) C.focus({ preventScroll: true });
   }
-  // Celular e tablet: ordenação por lista (os cartões não têm cabeçalho), seções recolhíveis (até 720 px) e aviso de tela pequena.
-  COLS.forEach((c) => $('ordena-col').appendChild(el('option', { value: c[0], text: c[1] })));
-  $('ordena-col').addEventListener('input', () => { ordem = { col: $('ordena-col').value, dir: $('ordena-col').value === 'data_vista' ? -1 : 1 }; desenha(); });
-  $('ordena-dir').addEventListener('click', () => { ordem.dir = -ordem.dir; desenha(); });
-  const MM_CEL = window.matchMedia ? window.matchMedia('(max-width:720px)') : null;
-  const RECOLHE = [].slice.call(document.querySelectorAll('[data-rec]')).concat(CARDS);
-  function recolhe(sec, sim) {
-    sec.classList.toggle('recolhida', sim);
-    const h = sec.querySelector('h2');
-    if (MM_CEL && MM_CEL.matches) { h.setAttribute('role', 'button'); h.setAttribute('tabindex', '0'); h.setAttribute('aria-expanded', String(!sim)); }
-    else ['role', 'tabindex', 'aria-expanded'].forEach((a) => h.removeAttribute(a));
-  }
-  RECOLHE.forEach((sec) => {
-    const h = sec.querySelector('h2');
-    const troca = () => { if (MM_CEL && MM_CEL.matches) { recolhe(sec, !sec.classList.contains('recolhida')); arruma(); } };
-    h.classList.add('rec-t');
-    h.addEventListener('click', troca);
-    h.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); troca(); } });
-    recolhe(sec, true);
-  });
-  if (MM_CEL && MM_CEL.addEventListener) MM_CEL.addEventListener('change', () => { RECOLHE.forEach((s) => recolhe(s, s.classList.contains('recolhida'))); arruma(); });
-  // Toque: a sigla da moeda só tinha dica de mouse
-  let _d; document.addEventListener('click', (e) => {
-    const t = e.target.closest && e.target.closest('td.dica');
-    clearTimeout(_d); $('dica').hidden = !t;
-    if (t) { $('dica').textContent = t.title; _d = setTimeout(() => { $('dica').hidden = true; }, 5000); }
-  });
-  const largura = () => { $('tela-largura').textContent = 'Esta tela tem ' + document.documentElement.clientWidth + ' px.'; };
-  largura(); window.addEventListener('resize', largura);
-  let _t; window.addEventListener && window.addEventListener('resize', () => { clearTimeout(_t); _t = setTimeout(arruma, 150); });
-  desenha();
-  arruma();
-  if (MM_ESTREITA && MM_ESTREITA.addEventListener) MM_ESTREITA.addEventListener('change', () => { listaMax = 50; desenha(); });
+  function desenhaTela() { C.replaceChildren(...[].concat(T[E.rota]()).filter(Boolean)); }
+  function desenha() { desenhaFiltros(); desenhaTela(); desenhaPainel(); }
+  document.addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; if (document.body.classList.contains('menu-aberto')) { menuCel(false); $('abre-menu').focus(); } else if (!$('painel').hidden) (E.vaga && E.painel) ? $('painel-voltar').click() : fecharPainel(); });
+  addEventListener('scroll', () => document.body.classList.toggle('rolou', scrollY > 8), { passive: true });
+  const mede = () => document.documentElement.style.setProperty('--filtros-a', $('filtros').offsetHeight + 'px'), obs = new ResizeObserver(mede); obs.observe($('filtros'));
+  matchMedia('(max-width:720px)').addEventListener('change', desenhaFiltros);
+  addEventListener('hashchange', rota);
+  base = filtrar(); rota();
 })();
