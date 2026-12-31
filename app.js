@@ -64,7 +64,7 @@
   // ---------- estado ----------
   const VAZIO = { q: '', regiao: '', nivel: '', modelo: '', periodo: '', tipo: '', plataforma: '', salario: '', idade: '', candidatura: '', qualidade: '', origem: '', ia: '', situacao: '', obs: '' };
   const F = Object.assign({}, VAZIO);
-  const E = { rota: '', cita: null, painel: null, vaga: null, sel: '', abertos: new Set(), ordem: 'recente', dir: 1, mostra: 30, listaMostra: 30, pes: { grupo: '', col: 'e', dir: -1, todas: false, mais: false }, locais: false, fechouVaga: false };
+  const E = { fonteIA: 'vagas', rota: '', cita: null, painel: null, vaga: null, sel: '', abertos: new Set(), ordem: 'recente', dir: 1, mostra: 30, listaMostra: 30, pes: { grupo: '', col: 'e', dir: -1, todas: false, mais: false }, locais: false, fechouVaga: false };
   let base = [];
   function filtrar() {
     let l = L.filtrar(VAGAS, { status: LOCAL ? F.situacao || 'ativas' : '', q: F.q, abrangencia: { Brasil: 'Nacional', Exterior: 'Internacional' }[F.regiao] || '', modelo: F.modelo === 'Não remoto' ? '' : F.modelo, remoto: F.modelo === 'Não remoto' ? F.modelo : '',
@@ -220,9 +220,54 @@
         'A separação entre exigido e desejável é automática. Em uma amostra de 30 vagas, acertou 99%.'].map((t) => el('li', { text: t })))]), 'larga')];
   };
 
+  // Pesquisas de fora (pesquisas.js). Nunca somadas às vagas: "Minha stack" põe lado a lado, "Mundo inteiro" não usa vaga nenhuma.
+  const PESQ = window.PESQUISAS, FONTES_IA = [['vagas', 'Nas vagas'], ['net', 'Minha stack (.NET)'], ['mundo', 'Mundo inteiro']];
+  const abasIA = () => (PESQ ? el('div', { class: 'segmentos abas-ia', role: 'group', 'aria-label': 'De onde vêm os dados' }, FONTES_IA.filter(([k]) => k === 'vagas' || PESQ[k]).map(([k, t]) => botao('', { 'data-ia': k, 'aria-pressed': E.fonteIA === k, text: t, onclick: () => { E.fonteIA = k; fecharPainel(); desenhaTela(); C.querySelector('[data-ia="' + k + '"]').focus(); } }))) : null);
+  const p1 = (x) => (x == null ? '-' : (x > 0 && x < 1 ? '<1' : Math.round(x)) + '%');
+  const fontePesq = (extra) => el('p', { class: 'nota fonte' }, ['Fonte: ', el('a', { href: PESQ.link, target: '_blank', rel: 'noopener', text: PESQ.fonte }), ', com respostas de junho e julho de 2026' + (PESQ.evol ? ', e as edições de 2024 e 2025 na comparação entre anos' : '') + '. Resumo próprio, sob a licença ', el('a', { href: PESQ.licencaLink, target: '_blank', rel: 'noopener', text: PESQ.licenca }), '. ' + extra]);
+  const blocoPesq = (titulo, b, cr, nota) => card(null, [el('div', { class: 'tit' }, el('h2', { text: titulo }))].concat(
+    b.itens.slice().sort((x, y) => y[1] - x[1]).map(([nome, p]) => el('div', { class: 'pq-l' }, [el('span', { text: nome }), el('span', { class: 'tr' }, el('i', { style: 'width:' + p + '%;background:' + cr })), el('b', { text: p1(p) })])),
+    el('p', { class: 'nota', text: (nota ? nota + ' ' : '') + br(b.n) + ' respostas.' })));
+  // 2024 a 2026: só as perguntas que dão para comparar. Cada quadro mostra uma ou duas medidas por ano.
+  function evolucaoPesq(l, quem) {
+    const quadro = (titulo, series, nota) => el('div', {}, [el('h3', { text: titulo }), series.length > 1 ? legenda(series.map((s) => [s[1], s[2]])) : null].concat(l.map((d) => el('div', { class: 'par ev', title: d.ano + ': ' + series.map((s) => s[1] + ' ' + p1(d[s[0]])).join(', ') }, [el('span', { text: d.ano }), el('span', { class: 'par-b' }, series.map((s) => el('i', { style: 'width:' + d[s[0]] + '%;background:' + s[2] }))), el('span', { class: 'par-v' }, series.map((s) => el('b', { text: p1(d[s[0]]) })))])), el('p', { class: 'nota', text: nota })));
+    const ns = (k) => 'Respostas por ano: ' + l.map((d) => br(d[k])).join(', ').replace(/, ([^,]*)$/, ' e $1') + '.';
+    return card(null, [el('div', { class: 'tit' }, el('h2', { text: 'O que mudou de 2024 a 2026' })), el('div', { class: 'evol' }, [
+      quadro('Usam IA', [['usa', 'Usam IA', 'var(--ceu)']], ns('n')),
+      quadro('Opinião de quem usa', [['fav', 'A favor', 'var(--ceu)'], ['contra', 'Contra', 'var(--laranja)']], 'O resto é neutro ou não sabe. ' + ns('nOp')),
+      quadro('Como a IA vai em tarefas complexas', [['bem', 'Bem', 'var(--ceu)'], ['mal', 'Mal', 'var(--laranja)']], 'Segundo quem usa. O resto diz "nem bem nem mal". ' + ns('nCx'))]),
+      el('p', { class: 'nota', text: quem + ' A pesquisa de 2026 perguntou sobre o uso no trabalho, e as de 2024 e 2025, sobre o uso ao desenvolver. O público também muda a cada ano, então diferenças pequenas podem não ser mudança real. Ferramentas e confiança ficam fora porque as perguntas mudaram.' })], 'larga');
+  }
+  const usaIA = (r) => 100 - r.uso.itens.find((x) => x[0] === 'Não usa IA no trabalho')[1];
+  const valorDe = (b, nome) => (b.itens.find((x) => x[0] === nome) || [])[1];
+  function pesquisaMundo() {
+    const m = PESQ.mundo, faixa = (v, t) => el('div', {}, [el('b', { text: p1(v) }), t]);
+    return [cab('IA no trabalho: o mundo inteiro', 'O que dizem desenvolvedores de todos os países e linguagens. As vagas do painel não entram aqui, e os filtros do topo não mudam estes números.'), abasIA(),
+      el('div', { class: 'card faixa' }, [faixa(usaIA(m), 'usam IA no trabalho'), faixa(valorDe(m.uso, 'Assistentes ou agentes de programação'), 'usam assistente ou agente de programação'), faixa(valorDe(m.uso, 'Agentes ou fluxos automatizados'), 'usam agentes ou fluxos automatizados')]),
+      PESQ.evol && evolucaoPesq(PESQ.evol.mundo, 'Todos os países e linguagens.'),
+      el('div', { class: 'g2' }, [el('div', { class: 'pilha' }, [blocoPesq('Ferramentas para programar', m.ferr, 'var(--ceu)', 'Usadas no último ano. Cada pessoa pode marcar mais de uma.'), blocoPesq('Quanto confiam na resposta da IA', m.conf, 'var(--rosa)', 'Uma resposta por pessoa.'), blocoPesq('O que fazem antes de usar a resposta', m.antes, 'var(--turq)', '')]),
+        el('div', { class: 'pilha' }, [blocoPesq('Em que tarefas usam IA', m.tarefas, 'var(--laranja)', 'As principais tarefas da pesquisa.'), blocoPesq('Ferramentas de quem constrói agentes', m.constr, 'var(--amar)', 'Só quem respondeu a esta pergunta, que é um grupo menor.')])]),
+      fontePesq('A participação é voluntária, então os números mostram quem respondeu, e não todos os desenvolvedores.')];
+  }
+  function pesquisaNet() {
+    const d = PESQ.net, n = base.length, usar = base.filter((v) => v._ia.has('usar'));
+    const pares = [['Claude Code', 'Claude'], ['GitHub Copilot', 'GitHub Copilot'], ['Codex', 'Codex'], ['Cursor', 'Cursor'], ['Gemini Code Assist', 'Gemini'], ['Windsurf', 'Windsurf']];
+    const com = base.filter((v) => pares.some((x) => v._ia.has(x[1])));
+    const linhas = pares.map(([q, v]) => [v, com.length ? (100 * com.filter((x) => x._ia.has(v)).length) / com.length : 0, valorDe(d.ferr, q), v]).sort((x, y) => y[1] - x[1]);
+    return [cab('IA na minha stack: vagas e desenvolvedores .NET', 'De um lado, as vagas do painel. Do outro, só quem respondeu à pesquisa e trabalhou com C# no último ano. Os filtros do topo mudam apenas as vagas.'), abasIA(),
+      el('div', { class: 'card faixa' }, [el('div', {}, [el('b', { text: n ? pct(usar.length, n) + '%' : '-' }), 'das vagas citam IA para programar']), el('div', {}, [el('b', { text: p1(usaIA(d)) }), 'dos desenvolvedores .NET usam IA no trabalho']), el('div', {}, [el('b', { text: p1(valorDe(d.uso, 'Assistentes ou agentes de programação')) }), 'deles usam assistente ou agente de programação'])]),
+      PESQ.evol && evolucaoPesq(PESQ.evol.net, 'Só quem marcou C# em cada ano.'),
+      card(null, [el('div', { class: 'tit' }, [el('h2', { text: 'Ferramentas: o que as vagas citam e o que se usa' }), legenda([['Vagas', 'var(--acento)'], ['Desenvolvedores .NET', 'var(--ceu)']])])].concat(com.length < 30 ? el('p', { class: 'vazio', text: 'O filtro tem poucas vagas para esta comparação.' }) : linhas.map(([nome, a, c, k]) => clica(el('div', { class: 'par', title: br(com.filter((v) => v._ia.has(k)).length) + ' de ' + vagasTxt(com.length) }, [el('span', { text: nome }), el('span', { class: 'par-b' }, [el('i', { style: 'width:' + a + '%;background:var(--acento)' }), el('i', { style: 'width:' + c + '%;background:var(--ceu)' })]), el('span', { class: 'par-v' }, [el('b', { text: p1(a) }), el('b', { text: p1(c) })])]), 'iae-' + k, 'Vagas que citam ' + nome, 'IA: ' + nome, (v) => v._ia.has(k))),
+        el('p', { class: 'nota', text: 'Vagas: entre as ' + br(com.length) + ' que citam pelo menos uma destas ferramentas. Desenvolvedores: entre os ' + br(d.ferr.n) + ' que responderam à pergunta. Nas vagas, Claude e Gemini contam qualquer citação. Na pesquisa, são o Claude Code e o Gemini Code Assist.' })), 'larga'),
+      el('div', { class: 'g2' }, [el('div', { class: 'pilha' }, [blocoPesq('Em que tarefas usam IA', d.tarefas, 'var(--laranja)', 'As principais tarefas da pesquisa.'), blocoPesq('Ferramentas de quem constrói agentes', d.constr, 'var(--amar)', 'Só quem respondeu a esta pergunta, que é um grupo menor.')]),
+        el('div', { class: 'pilha' }, [blocoPesq('Que tipo de IA usam', d.uso, 'var(--indigo)', 'Cada pessoa pode marcar mais de uma opção.'), blocoPesq('Quanto confiam na resposta da IA', d.conf, 'var(--rosa)', 'Uma resposta por pessoa.'), blocoPesq('O que fazem antes de usar a resposta', d.antes, 'var(--turq)', '')])]),
+      fontePesq('"Desenvolvedores .NET" são as pessoas que marcaram C#. A vaga diz o que a empresa pede, e a pesquisa diz o que a pessoa usa. São medidas diferentes, e por isso aparecem lado a lado e nunca somadas. Não há recorte do Brasil porque só 70 pessoas daqui marcaram C#.')];
+  }
+
   T.ia = () => {
+    if (PESQ && E.fonteIA !== 'vagas') return E.fonteIA === 'net' ? pesquisaNet() : pesquisaMundo();
     const n = base.length, sub = 'Leitura por palavras-chave no texto das vagas. "Construir" é criar software que usa IA, como integrar um modelo ou um agente.';
-    const topo = cab('O que as vagas pedem sobre IA', sub); if (!n) return [topo, vazio()];
+    const topo = cab('O que as vagas pedem sobre IA', sub), abas = abasIA(); if (!n) return [topo, abas, vazio()];
     const m = (k) => (v) => v._ia.has(k), p = (l, f) => (l.length ? pct(l.filter(f).length, l.length) + '%' : '-');
     const brL = base.filter((v) => regiao(v) === 'Brasil'), exL = base.filter((v) => regiao(v) === 'Exterior');
     const num = (k, t, tit) => clica(botao('faixa-b', {}, [el('b', { text: p(base, m(k)) }), t]), 'ia-' + k, tit, 'IA: ' + tit.replace('Vagas que ', ''), m(k));
@@ -242,7 +287,7 @@
     if (con.length >= 30 && out.length >= 30) COMP.forEach((g) => g.itens.forEach((i) => { if (i.nome === 'IA / LLM') return; const a = pct(con.filter((v) => v._c.has(i.nome)).length, con.length), b = pct(out.filter((v) => v._c.has(i.nome)).length, out.length); if (a >= 15) junto.push([i.nome, a, b, g.grupo]); }));
     junto.sort((a, b) => (b[1] - b[2]) - (a[1] - a[2]));
     const meses = [...new Set(base.map(L.mesDe))].sort();
-    return [topo,
+    return [topo, abas,
       el('div', { class: 'card faixa' }, [num('cita', 'citam IA', 'Vagas que citam IA'), num('usar', 'citam IA para programar', 'Vagas que citam IA para programar'), num('construir', 'falam em construir com IA', 'Vagas que falam em construir com IA')]),
       empilhada('u-', 'Para que a IA é citada', usoIA, 'IA', USOS),
       el('div', { class: 'g2' }, [el('div', { class: 'pilha' }, [
